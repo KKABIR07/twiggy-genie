@@ -25,8 +25,11 @@ export async function POST(req: Request) {
   const raw = await req.text();
   if (raw.length > MAX_BODY_BYTES) return fail(413, "This chat is too long. Start a new one.");
   let messages: UIMessage[];
+  let spoken = false;
   try {
-    messages = recent(JSON.parse(raw).messages);
+    const body = JSON.parse(raw);
+    messages = recent(body.messages);
+    spoken = body.spoken === true;
   } catch {
     return fail(400, "That message could not be read.");
   }
@@ -36,7 +39,7 @@ export async function POST(req: Request) {
   if ((await backend("/api/profile", token)).status === 401) return fail(401, "Please sign in again.");
   if (!allowMessage(token)) return fail(429, "That's a lot of messages. Please wait a few minutes.");
 
-  const result = await runGenie({ token, messages, abortSignal: req.signal });
+  const result = await runGenie({ token, messages, spoken, abortSignal: req.signal });
   return createUIMessageStreamResponse({
     stream: toUIMessageStream({
       stream: result.stream,

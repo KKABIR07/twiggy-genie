@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { speaker } from "@/lib/speaker";
 import { SAMPLE_RATE, encodeWav } from "@/lib/wav";
 
 const never = () => () => {};
@@ -10,16 +11,6 @@ const LOUD = 0.014; // average level that counts as speech
 const QUIET_MS = 1300; // a pause this long ends the message
 const NOTHING_MS = 7000;
 const LONGEST_MS = 20_000;
-
-/** Reads a reply aloud, in a Hindi voice when it is written in Devanagari. */
-export function speak(text: string) {
-  if (!("speechSynthesis" in window)) return;
-  speechSynthesis.cancel();
-  const words = new SpeechSynthesisUtterance(text.replaceAll("₹", "rupees ").replaceAll("**", ""));
-  words.lang = /[\u0900-\u097F]/.test(text) ? "hi-IN" : "en-IN";
-  speechSynthesis.speak(words);
-}
-export const hush = () => { if ("speechSynthesis" in window) speechSynthesis.cancel(); };
 
 async function toWav(recording: Blob): Promise<ArrayBuffer> {
   const context = new AudioContext();
@@ -54,11 +45,12 @@ export function useVoice(onHeard: (text: string) => void) {
   const session = useRef<Session | null>(null);
   const heard = useRef(onHeard);
   useEffect(() => { heard.current = onHeard; }, [onHeard]);
-  useEffect(() => () => { session.current?.cancel(); hush(); }, []);
+  useEffect(() => () => { session.current?.cancel(); speaker.stop(); }, []);
 
-  const toggle = useCallback(async () => {
+  /** `quietly` is for continuing a spoken conversation: silence is then not a problem. */
+  const toggle = useCallback(async (quietly = false) => {
     if (session.current) return session.current.stop();
-    hush();
+    speaker.stop();
     setProblem("");
     let cancelled = false;
     session.current = { stop: () => { cancelled = true; }, cancel: () => { cancelled = true; } };
@@ -109,7 +101,7 @@ export function useVoice(onHeard: (text: string) => void) {
       if (cancelled) return;
       if (!spoke) {
         setState("idle");
-        return setProblem("Didn't hear anything. Tap the mic and try again.");
+        return quietly ? undefined : setProblem("Didn't hear anything. Tap the mic and try again.");
       }
       setState("understanding");
       try {

@@ -4,6 +4,7 @@ import { DishPhoto } from "@/components/DishPhoto";
 import { Gallery } from "@/components/Gallery";
 import { Hero } from "@/components/Hero";
 import { LampArt } from "@/components/LampArt";
+import { VoiceSection } from "@/components/VoiceSection";
 
 const PROMISES = [
   ["Allergies are a hard stop", "A dish with something you're allergic to can't enter the cart. That check is code, not the AI's judgement."],
@@ -28,6 +29,8 @@ export default function Home() {
         <h2 className="max-w-3xl font-display text-4xl text-balance sm:text-5xl">3,000 dishes across six cities. Pick one, or just describe it.</h2>
         <div className="mt-10"><Gallery /></div>
       </section>
+
+      <VoiceSection />
 
       <section className="bg-surface">
         <div className="mx-auto grid max-w-[90rem] items-center gap-12 px-5 py-20 sm:px-8 lg:grid-cols-2 lg:gap-20 lg:py-28">

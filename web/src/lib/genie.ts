@@ -44,6 +44,8 @@ Safety
 Style
 - Reply in the user's language, including Hinglish. Write prices like ₹343. When suggesting an alternative, name one dish with its price and time, and do not explain how you compared options. Plain sentences without bold, emoji, headings, tables or dish ids.`;
 
+const SPOKEN = `This reply will be read aloud. Use at most two short sentences, about 30 words in total, and start with the answer. Leave out details that the cards on screen already show. If the user spoke Hindi or Hinglish, write the whole reply in Hindi in Devanagari script, because the voice cannot pronounce Hindi in Latin letters. Otherwise use plain English.`;
+
 type Execute = (input: unknown, options: unknown) => Promise<unknown>;
 type McpResult = {
   isError?: boolean;
@@ -166,10 +168,12 @@ export type GenieOptions = {
   model?: string;
   apiKey?: string;
   abortSignal?: AbortSignal;
+  /** The reply will be spoken, so it should be short. */
+  spoken?: boolean;
 };
 
 /** Runs one turn. Orders only through the Twiggy MCP server, as the signed-in user. */
-export async function runGenie({ token, messages, model, apiKey, abortSignal }: GenieOptions) {
+export async function runGenie({ token, messages, model, apiKey, abortSignal, spoken }: GenieOptions) {
   const anthropic = createAnthropic({ apiKey: apiKey ?? process.env.ANTHROPIC_API_KEY ?? process.env.DEV_ANTHROPIC_API_KEY });
   const [mcp, state, modelMessages] = await Promise.all([
     createMCPClient({
@@ -199,6 +203,7 @@ export async function runGenie({ token, messages, model, apiKey, abortSignal }: 
           providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
         },
         { role: "system", content: state },
+        ...(spoken ? [{ role: "system" as const, content: SPOKEN }] : []),
       ],
       messages: modelMessages,
       tools,

@@ -27,7 +27,13 @@ export function ProfileDialog({ profile, onClose, onSaved }: { profile: Profile;
       </div>
       <form className="grid gap-5" onSubmit={async (e) => {
         e.preventDefault();
-        if (await call("profile", "PUT", readProfile(new FormData(e.currentTarget), profile.allergens))) { onSaved(); dialog.current?.close(); }
+        const wanted = readProfile(new FormData(e.currentTarget), profile.allergens);
+        let res = await fetch("/api/twiggy/profile", { method: "PUT", body: JSON.stringify(wanted) });
+        // Guests have no account to edit, so they continue as a new guest with these answers.
+        if (res.status === 401) res = await fetch("/api/auth/guest", { method: "POST", body: JSON.stringify(wanted) });
+        if (!res.ok) return setMessage((await res.json()).error?.message ?? "That didn't work. Try again.");
+        onSaved();
+        dialog.current?.close();
       }}>
         <ProfileFields profile={profile} />
         <label className="font-semibold">Delivery address<input name="address_line" maxLength={200} defaultValue={profile.address_line} className="input mt-1 font-normal" /></label>

@@ -17,7 +17,7 @@ systemctl --user daemon-reload
 systemctl --user enable --now twiggy-backup.timer
 for _ in $(seq 60); do
   if curl -fs http://127.0.0.1:3201/health >/dev/null && curl -fs -o /dev/null http://127.0.0.1:3200/ \
-    && docker compose --env-file "$ENV_FILE" exec -T web node -e 'fetch("http://voice:8080/").then(r=>process.exit(r.ok?0:1),()=>process.exit(1))'; then
+    && docker compose --env-file "$ENV_FILE" exec -T web node -e 'Promise.all(["http://voice:8080/","http://speech:8090/"].map(u=>fetch(u).then(r=>{if(!r.ok)throw 1}))).then(()=>process.exit(0),()=>process.exit(1))'; then
     echo "healthy"; docker compose --env-file "$ENV_FILE" ps --format '{{.Service}} {{.Status}}'; exit 0
   fi
   sleep 1

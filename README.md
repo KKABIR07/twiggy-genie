@@ -89,7 +89,7 @@ Full replies are in [web/evals/results/latest.json](web/evals/results/latest.jso
 
 - **Live tracking** pushed to the chat with server-sent events, and a readable trace of every tool call.
 - **"My usual"** from past orders.
-- **Voice** in English and Hinglish. Speech is understood by our own Whisper engine on the same server, in about a second, so it works in any modern browser and recordings are not sent to a third party. Replies are read aloud by the browser.
+- **Voice conversation** in English, Hindi and Hinglish, on the front page and in the chat. Speech is understood by our own Whisper engine and answered by our own Kokoro voice, both on the same server, so it works in any modern browser and nothing is sent to a third party. Genie speaks each phrase as soon as it is written, then listens for the reply.
 - **Hinglish**, typed or spoken.
 - **Group orders:** friends add dishes from a shared link without an account. The host's diet and allergy rules cover the whole cart, and only the host can order.
 - **Suggestions** from the time of day and live weather (Open-Meteo).
@@ -113,7 +113,7 @@ In a second terminal:
 cd web && npm ci && npm run dev # http://localhost:3200
 ```
 
-Voice needs the engine in `voice/`. To use it locally, run `docker build -t twiggy-voice voice && docker run -p 127.0.0.1:8080:8080 twiggy-voice`. Everything else works without it.
+Voice needs the engines in `voice/` and `speech/`. To use them locally, build both folders with Docker and publish ports 8080 and 8090 on 127.0.0.1. Everything else works without them, and replies fall back to the browser's own voice.
 
 ## Tests
 

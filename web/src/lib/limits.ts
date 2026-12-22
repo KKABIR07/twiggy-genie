@@ -21,6 +21,11 @@ export function allowVoice(token: string): boolean {
   return take(`voice:${createHash("sha256").update(token).digest("hex")}`, PER_USER);
 }
 
+/** A reply is several short phrases, so this limit is higher. */
+export function allowSpeech(token: string): boolean {
+  return take(`speech:${createHash("sha256").update(token).digest("hex")}`, { count: 300, ms: PER_USER.ms });
+}
+
 export function allowMessage(token: string): boolean {
   if (hits.size > 10_000) {
     for (const [key, entry] of hits) {

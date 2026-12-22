@@ -20,6 +20,7 @@ One idea shapes the design: **the model may be wrong, so it is never the thing t
 | `backend/src/auth.rs`, `profile.rs` | Accounts, tokens, profile |
 | `backend/src/group.rs` | Shared carts |
 | `voice/` | Whisper speech recognition. Reachable only by the website |
+| `speech/` | Kokoro text to speech. Reachable only by the website |
 | `web/src/lib/genie.ts` | The agent: prompt, MCP client and the checks around each tool |
 | `web/src/lib/guard.ts` | Reads limits and a clear yes from what the user typed |
 | `web/evals/` | End-to-end evals |

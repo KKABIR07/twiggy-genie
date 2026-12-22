@@ -1,0 +1,73 @@
+"""Turns short text into speech. POST /speak {"text": "..."} returns a WAV file."""
+import io
+import json
+import re
+import threading
+import wave
+from functools import lru_cache
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import numpy as np
+from kokoro_onnx import Kokoro
+
+VOICE = "hf_alpha"
+MAX_CHARS = 400
+engine = Kokoro("model.onnx", "voices.bin")
+one_at_a_time = threading.Lock()
+
+
+@lru_cache(maxsize=200)
+def speak(text: str) -> bytes:
+    lang = "hi" if re.search(r"[\u0900-\u097F]", text) else "en-us"
+    with one_at_a_time:
+        samples, rate = engine.create(text, voice=VOICE, speed=1.12, lang=lang)
+    out = io.BytesIO()
+    with wave.open(out, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(rate)
+        wav.writeframes((np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes())
+    return out.getvalue()
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def reply(self, status: int, kind: str, body: bytes) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        self.reply(200, "text/plain", b"ok")
+
+    def do_POST(self) -> None:
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            if self.path != "/speak" or not 0 < length <= 10_000:
+                raise ValueError("bad request")
+            text = " ".join(str(json.loads(self.rfile.read(length))["text"]).split())
+            if not text or len(text) > MAX_CHARS:
+                raise ValueError("text must be 1 to 400 characters")
+        except (ValueError, KeyError, TypeError) as error:
+            self.close_connection = True
+            return self.reply(400, "text/plain", str(error).encode())
+        try:
+            self.reply(200, "audio/wav", speak(text))
+        except BrokenPipeError:
+            pass
+        except Exception as error:  # Keep serving; the site falls back to the browser's voice.
+            print("speech failed:", repr(error))
+            self.reply(500, "text/plain", b"speech failed")
+
+    def log_message(self, *_args) -> None:
+        """Replies can be personal, so nothing about them is logged."""
+
+
+# Spoken often, so they are ready before anyone asks.
+for phrase in ("Let me look.", "One moment.", "Okay, checking.", "Shall I place the order?"):
+    speak(phrase)
+print("ready")
+ThreadingHTTPServer(("0.0.0.0", 8090), Handler).serve_forever()
