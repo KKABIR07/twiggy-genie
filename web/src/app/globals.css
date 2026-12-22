@@ -1,26 +1,102 @@
 @import "tailwindcss";
 
+/* Turmeric field, beetroot ink, rani pink actions, steel surfaces, leaf green for veg. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --field: #ffc42e;
+  --field-deep: #f2a900;
+  --ink: #3b0a2a;
+  --ink-soft: #6d4059;
+  --surface: #ffffff;
+  --steel: #eef1f3;
+  --line: #d3d9de;
+  --action: #c2185b;
+  --action-ink: #ffffff;
+  --veg: #1b7a43;
+  --nonveg: #96381b;
+  --egg: #a86b00;
+  color-scheme: light;
 }
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --field: #2b0a1f;
+    --field-deep: #3d1230;
+    --ink: #ffdf8a;
+    --ink-soft: #d3a9bb;
+    --surface: #3a1229;
+    --steel: #220718;
+    --line: #63304c;
+    --action: #ff6fa3;
+    --action-ink: #2b0a1f;
+    --veg: #6fd39a;
+    --nonveg: #f0987a;
+    --egg: #f2bd55;
+    color-scheme: dark;
   }
 }
-
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@theme inline {
+  --color-field: var(--field);
+  --color-field-deep: var(--field-deep);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-surface: var(--surface);
+  --color-steel: var(--steel);
+  --color-line: var(--line);
+  --color-action: var(--action);
+  --color-action-ink: var(--action-ink);
+  --color-veg: var(--veg);
+  --color-nonveg: var(--nonveg);
+  --color-egg: var(--egg);
+  --font-sans: var(--font-mukta);
+  --font-display: var(--font-rozha);
+}
+@layer base {
+  body {
+    background: var(--steel);
+    color: var(--ink);
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 3px solid var(--action);
+    outline-offset: 2px;
+  }
+}
+@utility btn {
+  @apply inline-flex min-h-11 items-center justify-center rounded-full px-5 font-semibold transition-transform active:scale-[0.98] disabled:opacity-50;
+}
+@utility btn-main {
+  @apply btn bg-action text-action-ink;
+}
+@utility btn-quiet {
+  @apply btn border-2 border-ink/25 text-ink hover:border-ink;
+}
+@utility input {
+  @apply min-h-11 w-full rounded-xl border-2 border-line bg-surface px-3 text-ink placeholder:text-ink-soft focus:border-action;
+}
+.tilt {
+  transform: perspective(700px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg))
+    translateY(var(--lift, 0));
+  transition: transform 0.2s ease-out, box-shadow 0.2s ease-out;
+}
+.tilt:hover {
+  --lift: -4px;
+  box-shadow: 0 14px 28px -14px color-mix(in srgb, var(--ink) 55%, transparent);
+}
+.lamp-busy {
+  animation: rub 0.9s ease-in-out infinite;
+  transform-origin: 50% 90%;
+}
+@keyframes rub {
+  0%, 100% { transform: rotate(-5deg); }
+  50% { transform: rotate(5deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .tilt { transform: none; }
 }

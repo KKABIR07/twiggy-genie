@@ -34,3 +34,8 @@ export type Profile = {
   unverified_allergens: string[]; city: string; address_line: string; budget: number;
 };
 export type ToolError = { error: { code: string; message: string } };
+export type Menu = { restaurant: Restaurant; dishes: Dish[] };
+export type PlaceResult = {
+  status: "placed" | "needs_second_confirmation"; order: Order | null;
+  confirmation_id: string | null; message: string;
+};

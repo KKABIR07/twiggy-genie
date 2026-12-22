@@ -317,7 +317,23 @@ pub async fn search(
 
     let mut notes = Vec::new();
     if total == 0 {
-        notes.push(format!("Nothing orderable matched in {}.", profile.city));
+        let mut cuisines: Vec<&str> = restaurants
+            .iter()
+            .filter(|r| {
+                r.is_open
+                    && dishes.iter().any(|d| {
+                        d.restaurant_id == r.id && rules::check(&limits, &d.facts()).is_ok()
+                    })
+            })
+            .map(|r| r.cuisine.as_str())
+            .collect();
+        cuisines.sort_unstable();
+        cuisines.dedup();
+        notes.push(format!(
+            "Nothing orderable matched in {}. Cuisines this user can order here: {}.",
+            profile.city,
+            cuisines.join(", ")
+        ));
     }
     if hidden > 0 {
         notes.push(format!("{hidden} matching dishes were left out for diet or allergens."));

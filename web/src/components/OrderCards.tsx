@@ -1,0 +1,100 @@
+"use client";
+
+import type { Cart, Order, OrderStatus, Preview } from "@/lib/types";
+
+const rupees = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+const STAGES: [OrderStatus, string][] = [
+  ["PLACED", "Order placed"], ["ACCEPTED", "Restaurant accepted"], ["PREPARING", "Being cooked"],
+  ["OUT_FOR_DELIVERY", "On its way"], ["DELIVERED", "Delivered"],
+];
+
+export function PreviewCard({ preview, active, second, onYes, onChange }: {
+  preview: Preview; active: boolean; second?: boolean; onYes: () => void; onChange: () => void;
+}) {
+  const { cart } = preview;
+  return (
+    <section aria-label="Order preview" className="my-2 max-w-md rounded-2xl border-2 border-ink bg-surface p-4">
+      <h3 className="font-display text-xl">{second ? "One more yes, please" : cart.restaurant?.name}</h3>
+      <ul className="mt-2 divide-y divide-line">
+        {cart.items.map((i) => <li key={i.dish_id} className="flex justify-between gap-4 py-1.5"><span>{i.quantity} × {i.name}</span><span>{rupees(i.line_total)}</span></li>)}
+      </ul>
+      <p className="mt-2 flex justify-between border-t-2 border-ink pt-2 text-lg font-bold"><span>Total</span><span>{rupees(cart.total)}</span></p>
+      <p className="text-ink-soft">About {cart.eta_minutes} minutes to {preview.deliver_to}</p>
+      {cart.warnings.map((w) => <p key={w} className="mt-1 font-semibold text-nonveg">{w.replaceAll("Rs ", "₹")}</p>)}
+      {active && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button onClick={onYes} className="btn-main">{second ? `Yes, order for ${rupees(cart.total)}` : "Yes, place the order"}</button>
+          <button onClick={onChange} className="btn-quiet">Change something</button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function CartPanel({ cart, busy, setQuantity }: { cart: Cart | null; busy: boolean; setQuantity: (dishId: string, quantity: number) => void }) {
+  if (!cart?.items.length) return <p className="text-ink-soft">Nothing here yet. Ask Genie for a dish and it will appear.</p>;
+  const step = "grid size-11 place-items-center rounded-full border-2 border-line text-xl hover:border-ink disabled:opacity-50";
+  return (
+    <div data-testid="cart">
+      <p className="font-semibold">{cart.restaurant?.name}</p>
+      <ul className="mt-2 divide-y divide-line">
+        {cart.items.map((i) => (
+          <li key={i.dish_id} className="py-3">
+            <p className="flex justify-between gap-3"><span>{i.name}</span><b>{rupees(i.line_total)}</b></p>
+            <div className="mt-1 flex items-center gap-3">
+              <button disabled={busy} className={step} aria-label={i.quantity === 1 ? `Remove ${i.name}` : `One less ${i.name}`} onClick={() => setQuantity(i.dish_id, i.quantity - 1)}>−</button>
+              <span aria-label="Quantity" className="w-6 text-center">{i.quantity}</span>
+              <button disabled={busy || i.quantity >= 50} className={step} aria-label={`One more ${i.name}`} onClick={() => setQuantity(i.dish_id, i.quantity + 1)}>+</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <p className="flex justify-between border-t-2 border-ink pt-3 text-xl font-bold"><span>Total</span><span>{rupees(cart.total)}</span></p>
+      <p className="text-ink-soft">About {cart.eta_minutes} minutes</p>
+      {cart.warnings.map((w) => <p key={w} className="mt-1 text-sm font-semibold text-nonveg">{w.replaceAll("Rs ", "₹")}</p>)}
+    </div>
+  );
+}
+
+/** Short status for the chat. It updates by itself as the server pushes changes. */
+export function LiveStatus({ order }: { order: Order }) {
+  const label = STAGES.find(([s]) => s === order.status)?.[1] ?? "Cancelled";
+  const at = order.history.at(-1)?.at;
+  return (
+    <p role="status" data-testid="live-status" className="my-2 flex max-w-md items-center gap-3 rounded-2xl border-2 border-veg bg-surface p-4">
+      <span aria-hidden className="size-4 shrink-0 rounded-full bg-veg ring-4 ring-veg/25" />
+      <span className="flex-1"><b className="block text-lg">{label}</b>{order.restaurant_name}, {rupees(order.total)}</span>
+      {at && <span className="text-sm">{new Date(at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}</span>}
+    </p>
+  );
+}
+
+export function Tracker({ order, onCancel }: { order: Order; onCancel?: () => void }) {
+  const reached = new Set(order.history.map((h) => h.status));
+  const time = (s: OrderStatus) => {
+    const at = order.history.find((h) => h.status === s)?.at;
+    return at && new Date(at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+  };
+  return (
+    <section aria-label="Order tracking" aria-live="polite" data-testid="tracker">
+      <p className="font-semibold">{order.restaurant_name}</p>
+      <p className="text-ink-soft">{order.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")} for {rupees(order.total)}</p>
+      {order.status === "CANCELLED" ? <p className="mt-3 text-lg font-bold">Cancelled at {time("CANCELLED")}</p> : (
+        <ol className="mt-3">
+          {STAGES.map(([status, label], i) => {
+            const done = reached.has(status);
+            return (
+              <li key={status} className={`relative flex gap-3 pb-4 last:pb-0 ${done ? "" : "text-ink-soft"}`}>
+                {i < STAGES.length - 1 && <span aria-hidden className={`absolute top-4 left-[7px] h-full w-0.5 ${reached.has(STAGES[i + 1][0]) ? "bg-veg" : "bg-line"}`} />}
+                <span aria-hidden className={`relative mt-1 size-4 shrink-0 rounded-full border-2 ${done ? "border-veg bg-veg" : "border-line bg-surface"} ${order.status === status && status !== "DELIVERED" ? "ring-4 ring-veg/25" : ""}`} />
+                <span className={`flex-1 ${order.status === status ? "font-bold" : ""}`}>{label}</span>
+                <span className="text-sm">{time(status)}</span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {order.can_cancel && onCancel && <button onClick={onCancel} className="btn-quiet mt-3">Cancel order</button>}
+    </section>
+  );
+}
