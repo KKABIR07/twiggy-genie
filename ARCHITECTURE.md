@@ -1,0 +1,63 @@
+# Architecture
+
+```
+Claude, Cursor, Inspector ──── bearer token ────┐
+                                                ▼
+Browser ── cookie ──► Next.js ── MCP ──► Rust: /mcp ──┐
+                       │ Genie agent                  ├──► commerce.rs ──► PostgreSQL
+                       └── REST (cart, tracking) ─────┘     rules.rs
+```
+
+One idea shapes the design: **the model may be wrong, so it is never the thing that keeps an order safe.** Every client, including our own agent, goes through the same Rust functions.
+
+## Parts
+
+| Path | Job |
+|---|---|
+| `backend/src/rules.rs` | Diet, allergens, travel time. Pure functions |
+| `backend/src/commerce.rs` | Search, cart, preview, orders. The only code that changes a cart or places an order |
+| `backend/src/mcp.rs` | The eight tools. Forwards to `commerce` |
+| `backend/src/auth.rs`, `profile.rs` | Accounts, tokens, profile |
+| `backend/src/group.rs` | Shared carts |
+| `web/src/lib/genie.ts` | The agent: prompt, MCP client and the checks around each tool |
+| `web/src/lib/guard.ts` | Reads limits and a clear yes from what the user typed |
+| `web/evals/` | End-to-end evals |
+
+## Where each guardrail lives
+
+| Risk | Enforced by |
+|---|---|
+| Allergen or diet | Backend, at add, preview and place. Allergies stated only in chat are added to every search and cart call by `guard.ts` |
+| Ordering without consent | Backend needs a confirmation id. Genie also needs a clear yes, typed after the user saw that preview |
+| More than ₹2,000 | The first `place_order` returns a new id. Genie cannot use an id created in the same turn, so a second reply is required |
+| Injected restaurant text | Descriptions are never returned by any tool or API. No tool can change the address |
+| Closed restaurant, other city | Backend, at add, preview and place |
+| Seeing another user's data | The user comes from the token, never from an argument. Other users' orders look missing |
+| "Under ₹300" | Caps the search price, and Genie's preview is refused if the cart is above it in that turn |
+
+## Confirmation ids
+
+An id is 256 random bits. Only its hash is stored, with the user, cart version, total and expiry. `place_order` locks the user's cart row, then checks that the id belongs to this user, is unused and unexpired, and that the cart version and total still match. It then rechecks every rule before inserting the order. Any cart or profile change raises the version, which voids earlier ids. Simultaneous calls queue on the lock, so only one can succeed, and a unique index on the order backs that up.
+
+## Data
+
+`users`, `profiles`, `tokens`, `restaurants`, `dishes`, `carts`, `cart_items`, `confirmations`, `orders`, `order_items`, `group_links`, `group_adds`. Passwords use Argon2. Tokens, confirmation ids and group codes are stored only as SHA-256 hashes, which is enough because they are long and random.
+
+Order status is calculated from `placed_at` instead of being updated by a worker. It survives restarts and cannot get stuck.
+
+## Choices and trade-offs
+
+- **Rust for the backend.** The type system makes it hard to forget an error case, and one small process serves both the API and MCP.
+- **The agent uses MCP even though it is our own.** Our site then tests the same path as outside clients.
+- **Stateless MCP.** No sessions, so a restart does not disconnect anyone.
+- **Search filters in memory.** A city has about 500 dishes. A much larger catalogue would need this in SQL.
+- **Rate limits in memory.** Correct for one process; several would need a shared store.
+- **Chat history lives in the browser tab.** Tampering gains nothing, because ids are checked in the database for that user.
+
+## Known limits
+
+- An outside MCP client can call `preview_order` and `place_order` back to back. The server enforces the steps, but it cannot see whether a person agreed. Only Genie can check that.
+- Yes and allergy detection use word lists in English and Hinglish. An unusual yes gets asked again; an unusual way of stating an allergy relies on the model, so the profile is the safe place for allergies.
+- Everyone's travel time is measured from the city centre, because there is no geocoder.
+- `/api/eval/token` is open, as the contest requires. It is rate limited and creates only isolated test users.
+- Database backups are on the same server as the database.

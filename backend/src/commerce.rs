@@ -178,7 +178,7 @@ pub struct SearchInput {
     /// "rating" (default), "price" or "eta".
     pub sort_by: Option<SortBy>,
     /// Number of restaurants to return, 1 to 20. Default 8.
-    pub limit: Option<usize>,
+    pub limit: Option<i32>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -193,9 +193,9 @@ pub struct SearchResults {
     pub city: String,
     pub results: Vec<RestaurantMatch>,
     /// All orderable dishes that matched, including ones not shown.
-    pub total_matching_dishes: usize,
+    pub total_matching_dishes: i32,
     /// Dishes that matched the request but were removed for the user's diet or allergens.
-    pub hidden_for_safety: usize,
+    pub hidden_for_safety: i32,
     /// Explains an empty or reduced result.
     pub note: Option<String>,
 }
@@ -295,7 +295,7 @@ pub async fn search(
             continue;
         }
         if r.is_open {
-            total += found.len();
+            total += found.len() as i32;
         }
         match sort_by {
             SortBy::Rating => found.sort_by(|a, b| b.rating.total_cmp(&a.rating)),
@@ -313,7 +313,7 @@ pub async fn search(
         };
         b.restaurant.is_open.cmp(&a.restaurant.is_open).then(order)
     });
-    results.truncate(input.limit.unwrap_or(8).clamp(1, 20));
+    results.truncate(input.limit.unwrap_or(8).clamp(1, 20) as usize);
 
     let mut notes = Vec::new();
     if total == 0 {

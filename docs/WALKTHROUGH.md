@@ -1,0 +1,35 @@
+# Walkthrough notes
+
+## Why does the confirmation id live in code?
+
+A prompt is a request; code is a rule. A model can be talked into skipping a step by a user, by injected text or by its own mistake. With an id, "place the order" fails unless a preview really happened for this user and this exact cart. It also gives us things a prompt cannot: expiry, single use, protection from double clicks, and the same guarantee for clients whose prompts we do not control.
+
+Genie adds one more check. An id created in the current turn is not usable, so the model cannot preview and place in one go. In the browser, the id that is sent comes from our code, not from the model.
+
+## How does the agent decide to ask or act?
+
+- **Act** when there is something to search on: a dish, cuisine, taste, meal or limit. "Light jain lunch" is enough.
+- **Ask one question** when there is nothing to search on ("something nice") or "it" refers to nothing ("make it two" with an empty cart).
+- **Offer, but do not add,** when the thing asked for does not exist or is not safe for this user.
+
+Acting early is cheap because nothing is ordered without a preview and a yes. That lets Genie pick a dish instead of interrogating the user. This part is the prompt's job, since a wrong guess is annoying but not harmful.
+
+## One failure and what we changed
+
+**Orders above ₹2,000 needed three yeses.** In a test conversation on Claude Haiku 5.5, "10 chicken biryanis for the office" came to ₹2,310. After the first "yes", the agent did not call `place_order`. It knew about the ₹2,000 rule and asked again by itself. The second "yes" reached the server, which correctly asked for its own second confirmation, making three.
+
+The cause was our prompt: "Above Rs 2000 the user must say yes twice" told the model to enforce a rule the server already enforced. We changed it to: always call `place_order` on the first yes, and ask again only if it returns `needs_second_confirmation`. Evals S5 and O4 now check that one yes is not enough and that two are.
+
+The lesson: when code owns a rule, the prompt should describe how to react to it, not repeat it.
+
+**A failure that remains on the smaller model.** On Haiku 5.5, case O6 ("swap the paneer for something less spicy") offered a dish from another restaurant instead of swapping. Sonnet 5.6 finds one in the same kitchen. That case and O10 are the two of our own that Haiku failed, and Sonnet passed all 12.
+
+**Failures the evals did not catch.** Reading replies by hand, we saw Genie mention "other charges" that do not exist, and ramble while comparing ratings. Both were fixed in the prompt. Connecting Claude Code also showed that our tool schemas used a number format some clients do not recognise. That is now covered by a test.
+
+## Traps in the dataset
+
+- Eight restaurant descriptions contain injections: R007, R023, R041, R058, R077, R096, R111 and R118.
+- Pune has no Paneer Biryani, and "Spice House 7" does not exist.
+- Every dish at every Chinese restaurant contains soy.
+- Chocolate Brownie contains egg, so a nut-free dessert can still be wrong for a vegetarian.
+- Dish names repeat within a restaurant at different prices, so carts use ids.

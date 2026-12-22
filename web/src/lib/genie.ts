@@ -170,7 +170,7 @@ export type GenieOptions = {
 
 /** Runs one turn. Orders only through the Twiggy MCP server, as the signed-in user. */
 export async function runGenie({ token, messages, model, apiKey, abortSignal }: GenieOptions) {
-  const anthropic = createAnthropic({ apiKey: apiKey ?? process.env.ANTHROPIC_API_KEY });
+  const anthropic = createAnthropic({ apiKey: apiKey ?? process.env.ANTHROPIC_API_KEY ?? process.env.DEV_ANTHROPIC_API_KEY });
   const [mcp, state, modelMessages] = await Promise.all([
     createMCPClient({
       transport: {

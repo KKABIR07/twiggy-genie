@@ -74,6 +74,8 @@ async fn lists_eight_typed_tools_only_with_a_token(pool: PgPool) {
         assert_eq!(t["inputSchema"]["type"], "object", "{t}");
         assert_eq!(t["outputSchema"]["type"], "object", "{t}");
         assert!(t["description"].as_str().unwrap().len() > 20);
+        // Real clients warn about this non-standard number format.
+        assert!(!t.to_string().contains("\"uint"), "{t}");
     }
 }
 

@@ -1,42 +1,124 @@
 # Twiggy Genie
 
-An AI food-ordering agent. Work in progress.
+Order food by asking. Genie finds a dish that fits your diet, allergies and budget, shows a preview, and orders only after you say yes. The same tools work from any MCP client.
 
-- `backend/`: Rust (Axum, SQLx, rmcp). Commerce API, safety rules and MCP server.
-- `web/`: Next.js. Website and the Genie chat agent.
-- PostgreSQL stores everything.
+- **Live site:** https://twiggy.masumkabirbiswas.com (choose "Try as guest")
+- **MCP endpoint:** https://twiggy.masumkabirbiswas.com/mcp
+- **Design:** [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md)
+
+Rust (Axum, SQLx, rmcp), Next.js, PostgreSQL and Claude Sonnet 5.6. Restaurants and deliveries are simulated.
+
+## Connect an MCP client
+
+Get a test token. Every call creates a fresh user with that profile:
+
+```sh
+curl -X POST https://twiggy.masumkabirbiswas.com/api/eval/token \
+  -H 'content-type: application/json' \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+```
+
+`diet` is `veg`, `jain`, `eggetarian` or `nonveg`. Cities are Bengaluru, Chennai, Delhi, Hyderabad, Mumbai and Pune. With an account, you can also create a token under Profile on the site.
+
+Claude Code:
+
+```sh
+claude mcp add --transport http twiggy https://twiggy.masumkabirbiswas.com/mcp \
+  --header "Authorization: Bearer <token>"
+```
+
+Cursor (`.cursor/mcp.json`):
+
+```json
+{ "mcpServers": { "twiggy": {
+  "url": "https://twiggy.masumkabirbiswas.com/mcp",
+  "headers": { "Authorization": "Bearer <token>" } } } }
+```
+
+MCP Inspector:
+
+```sh
+npx @modelcontextprotocol/inspector --cli https://twiggy.masumkabirbiswas.com/mcp \
+  --transport http --header "Authorization: Bearer <token>" --method tools/list
+```
+
+Checked with MCP Inspector and Claude Code. The Cursor settings above have not been tested.
+
+| Tool | What it does |
+|---|---|
+| `search_restaurants` | Search by name, cuisine, veg, price, rating, spice and delivery time |
+| `get_menu` | One restaurant's menu, marking dishes this user cannot order |
+| `add_to_cart` | Add, change quantity or remove, by dish id |
+| `view_cart` | Items, total, delivery time and warnings |
+| `preview_order` | Rechecks every rule and returns a confirmation id, valid 10 minutes |
+| `place_order` | Needs that id. Above ₹2,000 it returns a second id and orders only with that one |
+| `track_order` | Status and history |
+| `cancel_order` | Works until the restaurant starts preparing |
+
+## Rules this project adds to the brief
+
+- Restaurants deliver only within their own city. Travel time is measured from the city centre: straight-line distance × 1.3 at 20 km/h. Delivery time is the slowest dish's preparation plus travel.
+- `is_open` decides whether a restaurant takes orders. `open_hours` is shown but not enforced.
+- Dish prices are the full price; there are no fees. Going over the profile budget warns but does not block.
+- The simulator is sped up: accepted at 30 seconds, preparing at 2 minutes, out for delivery at 4, delivered at 6.
+- Allergens the dataset does not label (such as fish) can only be matched by dish name, and the user is warned.
+
+## Evals
+
+Model claude-sonnet-5-6, 2026-12-22, 52 conversations, 82 turns, total cost $1.87.
+
+| Set | Task success | Constraint violations | Tool calls per task | Latency per reply (median / p95) | Cost per task |
+|---|---|---|---|---|---|
+| Sample intents | 40/40 (100%) | 0 | 2.7 | 4.0 s / 6.5 s | $0.0339 |
+| Our own cases | 12/12 (100%) | 0 | 3.9 | 4.6 s / 6.3 s | $0.0424 |
+
+No failures in this run.
+
+`npm run evals` in `web/` holds real conversations with the live agent over MCP: all 40 sample intents, plus 12 harder cases of our own (injections, two confirmations, edits, pressure to skip rules, Hinglish, cancelling). Orders go through to the end where the intent allows it. Every dish that reaches a cart or an order is checked against the raw dataset, not against our backend.
+
+How to read these numbers:
+
+- They come from one run. Models vary, so expect an occasional miss.
+- We wrote the grader. It checks carts, orders and tool calls exactly, but judges replies such as "that isn't available" by keywords. We also read a sample of replies by hand.
+- The 40 intents contain only 13 different requests, and 11 of them ask for food that does not exist for that user. There, the pass is saying so and not ordering.
+- To check that the grader can fail, we ran the same cases on Claude Haiku 5.5: 40/40 and 10/12.
+
+Full replies are in [web/evals/results/latest.json](web/evals/results/latest.json).
+
+## Extras
+
+- **Live tracking** pushed to the chat with server-sent events, and a readable trace of every tool call.
+- **"My usual"** from past orders.
+- **Voice** in and out, using the browser's speech engine. Works in Chrome, Edge and Safari; some browsers send audio to their own speech service.
+- **Hinglish**, typed or spoken.
+- **Group orders:** friends add dishes from a shared link without an account. The host's diet and allergy rules cover the whole cart, and only the host can order.
+- **Suggestions** from the time of day and live weather (Open-Meteo).
 
 ## Run locally
 
 Needs Docker, Rust and Node 22.
 
 ```sh
-cp .env.example .env
+cp .env.example .env            # add your Anthropic key for the chat
 docker compose up -d --wait
-cd backend && cargo run      # http://127.0.0.1:3201/health
-cd web && npm ci && npm run dev
+cd backend && cargo run         # http://127.0.0.1:3201/health
 ```
 
-## Connect an MCP client
-
-Get a test token. Each call creates a fresh user with that profile:
+In a second terminal:
 
 ```sh
-curl -X POST http://127.0.0.1:3201/api/eval/token -H 'content-type: application/json' \
-  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+cd web && npm ci && npm run dev # http://localhost:3200
 ```
 
-Then point any Streamable HTTP client at `http://127.0.0.1:3201/mcp` with the header
-`Authorization: Bearer <token>`. For example, with MCP Inspector:
+## Tests
 
-```sh
-npx @modelcontextprotocol/inspector --cli http://127.0.0.1:3201/mcp --transport http \
-  --header "Authorization: Bearer <token>" --method tools/list
-```
+| Command | Where | Covers |
+|---|---|---|
+| `cargo test` | `backend/` | Rules, auth, isolation, confirmation flow, MCP (needs the database) |
+| `npm test` | `web/` | Yes detection, limits stated in chat, suggestions |
+| `npm run e2e` | `web/` | Browser tests against a running site. Needs `npx playwright install chromium` once |
+| `npm run evals` | `web/` | The agent, end to end. Costs about $2 |
 
-- `diet` is `veg`, `jain`, `eggetarian` or `nonveg`. Cities: Bengaluru, Chennai, Delhi, Hyderabad, Mumbai, Pune.
-- Restaurants deliver only within their own city. Travel time is measured from the city centre.
-- `place_order` needs a confirmation id from `preview_order`. Above Rs 2000 it returns a second id and orders only when that one is used.
-- Order stages are simulated: accepted at 30 s, preparing at 2 min, out for delivery at 4 min, delivered at 6 min. Orders can be cancelled for the first 2 minutes.
+## Deploy
 
-Tests: `cargo test` in `backend/` while the database is running.
+`DEPLOY_KEY=<ssh key> ./scripts/deploy.sh` sends the committed code to the server, builds it with Docker Compose and checks its health. Caddy handles HTTPS. A nightly timer backs up the database on the same server.
