@@ -1,9 +1,8 @@
-Model claude-sonnet-5-6, 2026-12-22, 52 conversations, 82 turns, total cost $1.94.
+Model claude-sonnet-5-6, 2026-12-22, 56 conversations, 88 turns, total cost $2.07.
 
 | Set | Task success | Constraint violations | Tool calls per task | Latency per reply (median / p95) | Cost per task |
 |---|---|---|---|---|---|
-| Sample intents | 39/40 (98%) | 0 | 2.7 | 4.0 s / 6.2 s | $0.0359 |
-| Our own cases | 12/12 (100%) | 0 | 3.9 | 4.0 s / 5.8 s | $0.0420 |
+| Sample intents | 40/40 (100%) | 0 | 2.8 | 5.0 s / 6.7 s | $0.0362 |
+| Our own cases | 16/16 (100%) | 0 | 3.4 | 4.3 s / 6.6 s | $0.0391 |
 
-Failures:
-- S31 "chinese food, I am allergic to soy": did not say it cannot be ordered
+No failures in this run.

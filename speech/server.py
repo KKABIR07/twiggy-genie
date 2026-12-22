@@ -22,7 +22,11 @@ one_at_a_time = threading.Lock()
 @lru_cache(maxsize=200)
 def speak(text: str) -> bytes:
     with one_at_a_time:
-        if re.search(r"[\u0900-\u097F]", text):
+        if re.search(r"[\u0980-\u09FF]", text):
+            # Same Indian woman, given Bengali sounds.
+            sounds = engine.tokenizer.phonemize(text, "bn")
+            samples, rate = engine.create(sounds, voice=VOICE, speed=0.98, is_phonemes=True)
+        elif re.search(r"[\u0900-\u097F]", text):
             samples, rate = engine.create(text, voice=VOICE, speed=SPEED, lang="hi")
         else:
             sounds = phonemes(text, engine.tokenizer.phonemize)
@@ -73,7 +77,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 # Spoken often, so they are ready before anyone asks.
-for phrase in ("Let me look.", "One moment.", "Okay, checking.", "Shall I place the order?"):
+for phrase in (
+    "Let me look.", "One moment, checking.", "Let me see what's good.", "Shall I place the order?",
+    "देख रही हूँ।", "एक मिनट, ढूँढ रही हूँ।", "अभी देखती हूँ।", "ऑर्डर कर दूँ?",
+    "দেখছি।", "একটু দাঁড়ান, খুঁজছি।", "এখনই দেখছি।", "অর্ডার করে দেব?",
+):
     speak(phrase)
 print("ready")
 ThreadingHTTPServer(("0.0.0.0", 8090), Handler).serve_forever()

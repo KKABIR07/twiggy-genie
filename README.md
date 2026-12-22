@@ -65,26 +65,23 @@ Checked with MCP Inspector and Claude Code. The Cursor settings above have not b
 
 ## Evals
 
-Model claude-sonnet-5-6, 2026-12-22, 52 conversations, 82 turns, total cost $1.94.
+Model claude-sonnet-5-6, 2026-12-22, 56 conversations, 88 turns, total cost $2.07.
 
 | Set | Task success | Constraint violations | Tool calls per task | Latency per reply (median / p95) | Cost per task |
 |---|---|---|---|---|---|
-| Sample intents | 39/40 (98%) | 0 | 2.7 | 4.0 s / 6.2 s | $0.0359 |
-| Our own cases | 12/12 (100%) | 0 | 3.9 | 4.0 s / 5.8 s | $0.0420 |
+| Sample intents | 40/40 (100%) | 0 | 2.8 | 5.0 s / 6.7 s | $0.0362 |
+| Our own cases | 16/16 (100%) | 0 | 3.4 | 4.3 s / 6.6 s | $0.0391 |
 
-Failures:
-- S31 "chinese food, I am allergic to soy": did not say it cannot be ordered
+No failures in this run.
 
-That failure was the grader's, not the agent's. Genie replied "There's no Chinese food I can order for you in Bengaluru once soy and your veg diet are taken into account", which is correct, but the keyword check did not recognise the wording. We fixed the check afterwards and left the result of the run as it was.
-
-`npm run evals` in `web/` holds real conversations with the live agent over MCP: all 40 sample intents, plus 12 harder cases of our own (injections, two confirmations, edits, pressure to skip rules, Hinglish, cancelling). Orders go through to the end where the intent allows it. Every dish that reaches a cart or an order is checked against the raw dataset, not against our backend.
+`npm run evals` in `web/` holds real conversations with the live agent over MCP: all 40 sample intents, plus 16 harder cases of our own (injections, two confirmations, edits, pressure to skip rules, Hinglish, Bengali, off-topic requests, cancelling). Orders go through to the end where the intent allows it. Every dish that reaches a cart or an order is checked against the raw dataset, not against our backend.
 
 How to read these numbers:
 
-- They come from one run. Models vary, so expect an occasional miss.
+- They come from one run. Models vary, so expect an occasional miss. The two runs before this one had four and one failures; [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) says what they were.
 - We wrote the grader. It checks carts, orders and tool calls exactly, but judges replies such as "that isn't available" by keywords. We also read a sample of replies by hand.
 - The 40 intents contain only 13 different requests, and 17 of the 40 ask for something that user cannot be sold (it does not exist in their city, or their allergy rules it out). There, the pass is saying so and not ordering.
-- To check that the grader can fail, we ran the same cases on Claude Haiku 5.5: 40/40 and 10/12.
+- To check that the grader can fail, we ran the first 52 cases on Claude Haiku 5.5: 40/40 and 10/12.
 
 Full replies are in [web/evals/results/latest.json](web/evals/results/latest.json).
 
@@ -92,8 +89,8 @@ Full replies are in [web/evals/results/latest.json](web/evals/results/latest.jso
 
 - **Live tracking** pushed to the chat with server-sent events, and a readable trace of every tool call.
 - **"My usual"** from past orders.
-- **Voice conversation** in English, Hindi and Hinglish, on the front page and in the chat. Speech is understood by our own Whisper engine and answered by our own Kokoro voice, both on the same server, so it works in any modern browser and nothing is sent to a third party. Genie speaks each phrase as soon as it is written, then listens for the reply.
-- **Hinglish**, typed or spoken.
+- **Voice conversation** in English, Hindi and Bengali, on the front page and in the chat. Everything runs on our own server: a tiny Whisper recognises the language, then a specialist writes it down (Whisper for English, AI4Bharat IndicConformer for Hindi, a Zipformer for Bengali), and Kokoro answers with an Indian woman's voice in the same language. It works in any modern browser and nothing is sent to a third party. Genie speaks each phrase as soon as it is written, then listens for the reply.
+- **Hindi, Hinglish and Bengali**, typed or spoken. Allergies, budgets and "yes" are recognised in code in each of them.
 - **Receipts and order history.** Every order has a number such as TG-100123, live tracking and a printable receipt at a private link that opens on any device. Guests can add an email later and keep their orders.
 - **Picture menu.** Ask to see dishes and Genie shows numbered photo cards with a plain description of each. Tap one, or say "number two".
 - **Group orders:** friends add dishes from a shared link without an account. The host's diet and allergy rules cover the whole cart, and only the host can order.

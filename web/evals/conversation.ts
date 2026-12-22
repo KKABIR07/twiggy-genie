@@ -23,11 +23,12 @@ export class Conversation {
     return new Conversation(((await res.json()) as { token: string }).token, model);
   }
 
-  async say(user: string): Promise<Turn> {
+  /** `spoken` is how a message from the microphone is answered: short, in the language that was heard. */
+  async say(user: string, spoken = false): Promise<Turn> {
     this.messages.push({ id: `u${this.turns.length}`, role: "user", parts: [{ type: "text", text: user }] });
     const started = performance.now();
     const result = await runGenie({
-      token: this.token, messages: this.messages, model: this.model,
+      token: this.token, messages: this.messages, model: this.model, spoken,
       apiKey: process.env.DEV_ANTHROPIC_API_KEY, abortSignal: AbortSignal.timeout(90_000),
     });
     let answer: UIMessage | undefined;

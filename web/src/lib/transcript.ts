@@ -8,9 +8,3 @@ export function cleanTranscript(raw: string): string {
   if (words.length >= 8 && new Set(words).size <= words.length / 4) return "";
   return text.slice(0, 1000);
 }
-
-/** The engine looks at 30 seconds by default. Looking only as far as needed is much faster. */
-export function audioWindow(bytes: number): number {
-  const seconds = (bytes - 44) / 32_000;
-  return Math.min(1500, Math.max(512, Math.ceil(seconds * 50 * 1.2)));
-}

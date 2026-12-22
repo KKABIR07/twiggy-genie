@@ -17,7 +17,7 @@ function browserVoice(text: string): Promise<void> {
   if (!("speechSynthesis" in window)) return Promise.resolve();
   return new Promise((resolve) => {
     const words = new SpeechSynthesisUtterance(text);
-    words.lang = /[\u0900-\u097F]/.test(text) ? "hi-IN" : "en-IN";
+    words.lang = /[\u0980-\u09FF]/.test(text) ? "bn-IN" : /[\u0900-\u097F]/.test(text) ? "hi-IN" : "en-IN";
     words.onend = words.onerror = () => resolve();
     speechSynthesis.speak(words);
   });

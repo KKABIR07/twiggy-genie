@@ -19,7 +19,7 @@ One idea shapes the design: **the model may be wrong, so it is never the thing t
 | `backend/src/mcp.rs` | The eight tools. Forwards to `commerce` |
 | `backend/src/auth.rs`, `profile.rs` | Accounts, tokens, profile |
 | `backend/src/group.rs` | Shared carts |
-| `voice/` | Whisper speech recognition. Reachable only by the website |
+| `voice/` | Speech recognition for English, Hindi and Bengali. Reachable only by the website |
 | `speech/` | Kokoro text to speech. Reachable only by the website |
 | `web/src/lib/genie.ts` | The agent: prompt, MCP client and the checks around each tool |
 | `web/src/lib/guard.ts` | Reads limits and a clear yes from what the user typed |
@@ -60,7 +60,7 @@ Order status is calculated from `placed_at` instead of being updated by a worker
 ## Known limits
 
 - An outside MCP client can call `preview_order` and `place_order` back to back. The server enforces the steps, but it cannot see whether a person agreed. Only Genie can check that.
-- Yes and allergy detection use word lists in English and Hinglish. An unusual yes gets asked again; an unusual way of stating an allergy relies on the model, so the profile is the safe place for allergies.
+- Yes and allergy detection use word lists in English, Hindi and Bengali. An unusual yes gets asked again; an unusual way of stating an allergy relies on the model, so the profile is the safe place for allergies.
 - Everyone's travel time is measured from the city centre, because there is no geocoder.
 - `/api/eval/token` is open, as the contest requires. It is rate limited and creates only isolated test users.
 - Database backups are on the same server as the database.

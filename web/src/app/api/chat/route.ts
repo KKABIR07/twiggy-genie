@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { SESSION_COOKIE, backend } from "@/lib/backend";
 import { runGenie } from "@/lib/genie";
 import { textOf } from "@/lib/guard";
+import { isLanguage, type Language } from "@/lib/language";
 import { allowMessage } from "@/lib/limits";
 
 const MAX_BODY_BYTES = 600_000;
@@ -26,10 +27,12 @@ export async function POST(req: Request) {
   if (raw.length > MAX_BODY_BYTES) return fail(413, "This chat is too long. Start a new one.");
   let messages: UIMessage[];
   let spoken = false;
+  let language: Language | undefined;
   try {
     const body = JSON.parse(raw);
     messages = recent(body.messages);
     spoken = body.spoken === true;
+    language = isLanguage(body.language) ? body.language : undefined;
   } catch {
     return fail(400, "That message could not be read.");
   }
@@ -39,7 +42,7 @@ export async function POST(req: Request) {
   if ((await backend("/api/profile", token)).status === 401) return fail(401, "Please sign in again.");
   if (!allowMessage(token)) return fail(429, "That's a lot of messages. Please wait a few minutes.");
 
-  const result = await runGenie({ token, messages, spoken, abortSignal: req.signal });
+  const result = await runGenie({ token, messages, spoken, language, abortSignal: req.signal });
   return createUIMessageStreamResponse({
     stream: toUIMessageStream({
       stream: result.stream,

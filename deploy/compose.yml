@@ -46,8 +46,8 @@ services:
     build: ../voice
     restart: unless-stopped
     # The server also runs other sites, so the engine may not take every core.
-    cpus: 3.5
-    mem_limit: 1500m
+    cpus: 4
+    mem_limit: 2500m
     logging: *logging
   speech:
     build: ../speech

@@ -4,6 +4,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { statedLimits, textOf } from "@/lib/guard";
+import { isGoodbye, languageOf, searchingPhrase, type Language } from "@/lib/language";
 import { speaker } from "@/lib/speaker";
 import { takePhrases } from "@/lib/speech";
 import type { Cart, Order, Profile } from "@/lib/types";
@@ -11,7 +12,6 @@ import { useVoice } from "./useVoice";
 
 const HISTORY = "genie:chat";
 const TALK_BACK = "genie:talk";
-const ACKS = ["Let me look.", "One moment.", "Okay, checking."];
 export type GenieState = { profile: Profile | null; cart: Cart | null; order: Order | null };
 export type Session = "checking" | "none" | "ready";
 export const isLive = (o: Order | null) => !!o && o.status !== "DELIVERED" && o.status !== "CANCELLED";
@@ -80,7 +80,7 @@ export function useGenie() {
   }, [liveId]);
 
   /** The reply being read aloud: how much has been said, and whether to listen again afterwards. */
-  const aloud = useRef<{ said: number; before: number; byVoice: boolean } | null>(null);
+  const aloud = useRef<{ said: number; before: number; listenAfter: boolean; language: Language; searching: boolean } | null>(null);
 
   const setTalkBack = (on: boolean) => {
     localStorage.setItem(TALK_BACK, on ? "on" : "off");
@@ -92,19 +92,20 @@ export function useGenie() {
     }
   };
 
-  const send = (value: string, byVoice = false) => {
+  const send = (value: string, heardIn?: Language) => {
+    const byVoice = !!heardIn;
     const text = value.trim();
     if (busy || !text) return;
     speaker.stop();
     // Speaking to Genie turns its voice on, unless the user has switched it off.
     const spoken = talkBack === "on" || (byVoice && talkBack !== "off");
     if (spoken && talkBack === null) setTalkBack(true);
-    aloud.current = spoken ? { said: 0, before: messages.length + 1, byVoice } : null;
-    if (spoken && byVoice && text.split(" ").length > 2) speaker.say(ACKS[messages.length % ACKS.length]);
-    void sendMessage({ text }, { body: { spoken } });
+    const language = heardIn ?? languageOf(text);
+    aloud.current = spoken ? { said: 0, before: messages.length + 1, listenAfter: byVoice && !isGoodbye(text), language, searching: false } : null;
+    void sendMessage({ text }, { body: { spoken, language } });
   };
 
-  const voice = useVoice((heard) => send(heard, true));
+  const voice = useVoice((heard, language) => send(heard, language));
   const { toggle } = voice;
 
   // Speaks each phrase as soon as it is written, instead of waiting for the whole reply.
@@ -118,13 +119,19 @@ export function useGenie() {
     }
     const finished = status === "ready";
     if (messages.length <= reading.before) return;
+    // "Let me look" only when Genie really goes looking, never for a yes, a goodbye or small talk.
+    const looking = messages.at(-1)?.parts.some((p) => p.type === "dynamic-tool" && p.toolName === "search_restaurants");
+    if (looking && !reading.searching && reading.said === 0) {
+      reading.searching = true;
+      speaker.say(searchingPhrase(reading.language));
+    }
     const { phrases, next } = takePhrases(replyText(messages.at(-1)), reading.said, finished);
     reading.said = next;
     phrases.forEach((p) => speaker.say(p));
     if (!finished) return;
     aloud.current = null;
     // After a spoken question, listen for the answer without another tap.
-    if (reading.byVoice) void speaker.finished().then((heardAll) => { if (heardAll) void toggle(true); });
+    if (reading.listenAfter) void speaker.finished().then((heardAll) => { if (heardAll) void toggle(true); });
   }, [messages, status, toggle]);
 
   const speaking = useSyncExternalStore(speaker.subscribe, speaker.isSpeaking, () => false);

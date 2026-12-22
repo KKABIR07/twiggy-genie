@@ -26,6 +26,8 @@ The lesson: when code owns a rule, the prompt should describe how to react to it
 
 **A regression the evals did catch.** When we added the picture menu, "jain food, gluten free" (S9, S16 and S37) started returning a menu instead of choosing a dish, so "yes" had nothing to order. The new instruction for browsing was too broad. We narrowed it to people who ask to see options, said that naming a kind of food is an order, and ran all 52 cases again. We changed the agent, not the test.
 
+**What a real conversation showed.** Reviewing a real user's voice chat found problems our cases had missed: Genie said it spoke Bengali and then answered Bengali in English, gave in and wrote Python code when asked a second time, kept listening after "good night", and misheard natural Hindi. We measured the last one on public recordings of real speakers: Whisper small made 5 to 40% letter errors in Hindi and produced nonsense in Bengali. Specialist models brought most Hindi clips to 0 to 5% and Bengali to 5 to 18%, and are faster. Cases O13 to O16 now cover the rest.
+
 **Failures the evals did not catch.** Listening to Genie through our own speech recognition, "I can't add the prawn curry" came back as "I can add the prawn curry". For an allergy warning that is dangerous, so the voice now always says "cannot" in full. Reading replies by hand, we saw Genie mention "other charges" that do not exist, and ramble while comparing ratings. Both were fixed in the prompt. Connecting Claude Code also showed that our tool schemas used a number format some clients do not recognise. That is now covered by a test.
 
 ## Traps in the dataset

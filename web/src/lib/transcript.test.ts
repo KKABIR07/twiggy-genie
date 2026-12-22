@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { audioWindow, cleanTranscript } from "./transcript";
+import { cleanTranscript } from "./transcript";
 
 it.each([
   [" Haa, order kar do.\n", "Haa, order kar do."],
@@ -10,9 +10,3 @@ it.each([
   ["...", ""],
   ["yes", "yes"],
 ])("%s", (raw, clean) => expect(cleanTranscript(raw)).toBe(clean));
-
-it("widens the window only for long recordings", () => {
-  expect(audioWindow(44 + 32_000 * 3)).toBe(512);
-  expect(audioWindow(44 + 32_000 * 20)).toBe(1200);
-  expect(audioWindow(44 + 32_000 * 60)).toBe(1500);
-});

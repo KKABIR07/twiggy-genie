@@ -21,6 +21,7 @@ it("never sends a piece that is too long", () => {
 it("speaks prices and skips decoration", () => {
   expect(speakable("**Total** ₹2,310 🌶️")).toBe("Total 2310 rupees");
   expect(speakable("कुल ₹272")).toBe("कुल 272 रुपये");
+  expect(speakable("দাম ₹২৮৬")).toBe("দাম ২৮৬ টাকা");
   expect(speakable("Order TG-100123 is placed.")).toBe("Order T G 1 0 0 1 2 3 is placed.");
   expect(speakable("🎉")).toBe("");
 });

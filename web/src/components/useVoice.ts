@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { Language } from "@/lib/language";
 import { speaker } from "@/lib/speaker";
 import { SAMPLE_RATE, encodeWav } from "@/lib/wav";
 
@@ -27,23 +28,25 @@ async function toWav(recording: Blob): Promise<ArrayBuffer> {
   }
 }
 
-async function understand(recording: Blob): Promise<string> {
-  const res = await fetch("/api/voice", { method: "POST", headers: { "content-type": "audio/wav" }, body: await toWav(recording) });
+type Heard = { text: string; language: Language };
+async function understand(recording: Blob, before: Language): Promise<Heard> {
+  const res = await fetch(`/api/voice?before=${before}`, { method: "POST", headers: { "content-type": "audio/wav" }, body: await toWav(recording) });
   const body = await res.json();
   if (!res.ok) throw new Error(body.error?.message);
-  return body.text;
+  return body;
 }
 
 type Session = { stop: () => void; cancel: () => void };
 export type VoiceState = "idle" | "listening" | "understanding";
 
 /** Records until the speaker pauses, then has our own voice engine write it down. */
-export function useVoice(onHeard: (text: string) => void) {
+export function useVoice(onHeard: (text: string, language: Language) => void) {
   const supported = useSyncExternalStore(never, canRecord, () => false);
   const [state, setState] = useState<VoiceState>("idle");
   const [problem, setProblem] = useState("");
   const session = useRef<Session | null>(null);
   const heard = useRef(onHeard);
+  const before = useRef<Language>("en");
   useEffect(() => { heard.current = onHeard; }, [onHeard]);
   useEffect(() => () => { session.current?.cancel(); speaker.stop(); }, []);
 
@@ -105,8 +108,11 @@ export function useVoice(onHeard: (text: string) => void) {
       }
       setState("understanding");
       try {
-        const text = await understand(new Blob(chunks, { type: recorder.mimeType }));
-        if (text) heard.current(text);
+        const { text, language } = await understand(new Blob(chunks, { type: recorder.mimeType }), before.current);
+        if (text) {
+          before.current = language;
+          heard.current(text, language);
+        }
         else setProblem("Didn't catch that. Tap the mic and try again.");
       } catch (error) {
         setProblem((error instanceof Error && error.message) || "Couldn't understand that. Try again or type.");

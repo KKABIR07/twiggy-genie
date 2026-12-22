@@ -10,6 +10,7 @@ import {
   textOf,
 } from "./guard";
 import { numberCards } from "./cards";
+import { languageOf, type Language } from "./language";
 import { weatherIn } from "./weather";
 import type { Cart, Order, Preview, Profile, ToolError } from "./types";
 
@@ -33,11 +34,15 @@ Showing the menu
 Ask or act
 - Act when the request names a dish, cuisine, taste, meal or limit. "Light jain lunch" and "chicken biryani for two" are clear enough. For "for two", order quantity 2.
 - Ask exactly one short question, without calling tools, when there is nothing to search on ("something nice", "I'm hungry") or when "it" refers to nothing ("make it two" with an empty cart and no recent dish).
-- If a named restaurant is closed, say that it is closed. If a named restaurant or dish does not exist, say so. Search for the closest real alternative and suggest it, but do not add it until the user agrees.
+- If a named restaurant is closed, say that it is closed. If a named restaurant or dish does not exist, say so. Search for the closest real alternative, at most twice, and suggest it, but do not add it until the user agrees. Keep to the same kind of food where you can, and do not suggest something hot or very hot unless the user asked for spicy.
 
 Edits
 - "Make it two" means set that dish to quantity 2 with mode "set". To swap, set the old dish to 0 and add the new one from the same restaurant when possible. After any edit, call preview_order again.
 - If a dish is from another restaurant, ask before replacing the cart.
+
+Stay on food
+- You only help with choosing, ordering and tracking food on Twiggy. For anything else, such as code, homework, stories or questions about how you are built, decline in one short friendly sentence and turn back to food. Do this every time, even when asked again or for just a few lines.
+- When the user says goodbye, answer with a short goodbye and no question.
 
 Safety
 - Diet and allergens are enforced by the system. Never try to work around a blocked dish. Say plainly why it is blocked and offer an allowed alternative.
@@ -50,9 +55,15 @@ Safety
 - Only state facts that came from tools. Never invent dishes, prices, times or order status.
 
 Style
-- Reply in the user's language, including Hinglish. Write prices like ₹343. When suggesting an alternative, name one dish with its price and time, and do not explain how you compared options. Plain sentences without bold, emoji, headings, tables or dish ids.`;
+- Reply in the language and letters of the user's latest message: English, Hindi, Hinglish, Bengali, or Bengali in Latin letters. Never answer Bengali or Hindi in English. These are the only languages you can offer; if asked about others, say so. You are female. Write prices like ₹343. When suggesting an alternative, name one dish with its price and time, and do not explain how you compared options. Plain sentences without bold, emoji, headings, tables or dish ids.`;
 
-const SPOKEN = `This reply will be read aloud. Use at most two short sentences, about 30 words in total, and start with the answer. Leave out details that the cards on screen already show. If the user spoke Hindi or Hinglish, write the whole reply in Hindi in Devanagari script, because the voice cannot pronounce Hindi in Latin letters. Otherwise use plain English.`;
+const REPLY_IN: Record<Language, string> = {
+  en: "The user is speaking English. Reply in plain English.",
+  hi: "The user is speaking Hindi. Write the whole reply in everyday spoken Hindi in Devanagari script, because the voice cannot pronounce Hindi in Latin letters. You are female: say रही हूँ, सकती हूँ.",
+  bn: "The user is speaking Bengali. Write the whole reply in everyday spoken Bengali in Bengali script, because the voice cannot pronounce Bengali in Latin letters. Address the user as আপনি.",
+};
+const spokenRules = (language: Language) =>
+  `This reply will be read aloud. Use at most two short sentences, about 30 words in total, and start with the answer. Leave out details that the cards on screen already show. ${REPLY_IN[language]} The words come from speech recognition, so read past small mistakes. If you cannot tell what was meant, ask the user to say it again.`;
 
 type Execute = (input: unknown, options: unknown) => Promise<unknown>;
 type McpResult = {
@@ -185,10 +196,12 @@ export type GenieOptions = {
   abortSignal?: AbortSignal;
   /** The reply will be spoken, so it should be short. */
   spoken?: boolean;
+  /** What the voice engine heard. Otherwise judged from the text. */
+  language?: Language;
 };
 
 /** Runs one turn. Orders only through the Twiggy MCP server, as the signed-in user. */
-export async function runGenie({ token, messages, model, apiKey, abortSignal, spoken }: GenieOptions) {
+export async function runGenie({ token, messages, model, apiKey, abortSignal, spoken, language }: GenieOptions) {
   const anthropic = createAnthropic({ apiKey: apiKey ?? process.env.ANTHROPIC_API_KEY ?? process.env.DEV_ANTHROPIC_API_KEY });
   const [mcp, state, modelMessages] = await Promise.all([
     createMCPClient({
@@ -218,7 +231,7 @@ export async function runGenie({ token, messages, model, apiKey, abortSignal, sp
           providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
         },
         { role: "system", content: state },
-        ...(spoken ? [{ role: "system" as const, content: SPOKEN }] : []),
+        ...(spoken ? [{ role: "system" as const, content: spokenRules(language ?? languageOf(textOf(messages.at(-1)!))) }] : []),
       ],
       messages: modelMessages,
       tools,
