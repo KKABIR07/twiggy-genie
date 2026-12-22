@@ -28,3 +28,6 @@ debug = "line-tables-only"
 opt-level = 3
 [profile.dev.package.blake2]
 opt-level = 3
+
+[dev-dependencies]
+tower = { version = "0.5.3", features = ["util"] }

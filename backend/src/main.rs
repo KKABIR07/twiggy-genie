@@ -16,9 +16,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     let listener = tokio::net::TcpListener::bind(&config.api_addr).await?;
     tracing::info!(addr = %config.api_addr, "backend listening");
-    axum::serve(listener, http::router(pool))
-        .with_graceful_shutdown(shutdown())
-        .await?;
+    axum::serve(listener, http::router(pool)).with_graceful_shutdown(shutdown()).await?;
     Ok(())
 }
 

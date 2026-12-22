@@ -24,14 +24,9 @@ impl Config {
             .ok_or(ConfigError::BadEnvironment)?;
         let required = |key: &str| {
             let name = format!("{env}_{key}");
-            get(&name)
-                .filter(|v| !v.trim().is_empty())
-                .ok_or(ConfigError::Missing(name))
+            get(&name).filter(|v| !v.trim().is_empty()).ok_or(ConfigError::Missing(name))
         };
-        Ok(Self {
-            database_url: required("DATABASE_URL")?,
-            api_addr: required("API_ADDR")?,
-        })
+        Ok(Self { database_url: required("DATABASE_URL")?, api_addr: required("API_ADDR")? })
     }
 }
 
@@ -40,11 +35,7 @@ mod tests {
     use super::*;
 
     fn load(vars: &[(&str, &str)]) -> Result<Config, ConfigError> {
-        Config::from_lookup(|k| {
-            vars.iter()
-                .find(|(n, _)| *n == k)
-                .map(|(_, v)| v.to_string())
-        })
+        Config::from_lookup(|k| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string()))
     }
 
     #[test]
@@ -61,10 +52,7 @@ mod tests {
 
     #[test]
     fn rejects_unknown_environment_and_blank_values() {
-        assert!(matches!(
-            load(&[("APP_ENV", "dev")]),
-            Err(ConfigError::BadEnvironment)
-        ));
+        assert!(matches!(load(&[("APP_ENV", "dev")]), Err(ConfigError::BadEnvironment)));
         assert!(matches!(
             load(&[("APP_ENV", "PROD"), ("PROD_DATABASE_URL", " ")]),
             Err(ConfigError::Missing(name)) if name == "PROD_DATABASE_URL"
