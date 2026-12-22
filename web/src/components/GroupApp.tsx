@@ -3,6 +3,7 @@
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import type { Cart, Dish } from "@/lib/types";
+import { DishPhoto } from "./DishPhoto";
 import { LampArt } from "./LampArt";
 import { ALLERGENS, chip } from "./ProfileFields";
 import { VegMark } from "./VegMark";
@@ -41,10 +42,10 @@ export default function GroupApp() {
   const dishes = group?.menu.filter((d) => !d.allergens.some((a) => avoid.includes(a))) ?? [];
   return (
     <div className="mx-auto max-w-6xl px-4 pb-16">
-      <header className="flex items-center gap-2 py-4 font-display text-xl"><LampArt className="w-10" /> Twiggy Genie</header>
+      <header className="flex items-center gap-2 py-4 font-display text-xl"><LampArt className="w-10 text-action" /> Twiggy Genie</header>
       <main>
         <h1 className="font-display text-4xl text-balance sm:text-5xl">{group?.restaurant ? `Add your dishes from ${group.restaurant}` : "Group order"}</h1>
-        {message && <p role="alert" className="mt-4 rounded-2xl border-2 border-action px-4 py-2">{message}</p>}
+        {message && <p role="alert" className="mt-4 rounded-lg border border-nonveg px-4 py-2">{message}</p>}
         {group && !group.restaurant && <p className="mt-4 text-lg">This cart is empty. The order may already be placed. Ask your friend.</p>}
         {group?.restaurant && (!joined ? (
           <form className="mt-8 grid max-w-md gap-5" onSubmit={(e) => { e.preventDefault(); sessionStorage.setItem(NAME, name.trim()); setJoined(!!name.trim()); }}>
@@ -62,7 +63,9 @@ export default function GroupApp() {
               </fieldset>
               <ul className="mt-5 grid gap-3 sm:grid-cols-2">
                 {dishes.map((d) => (
-                  <li key={d.id} className="flex flex-col rounded-2xl bg-surface p-4">
+                  <li key={d.id} className="flex flex-col overflow-hidden rounded-xl bg-surface">
+                    <DishPhoto name={d.name} className="aspect-3/2 w-full" />
+                    <div className="flex flex-1 flex-col p-4">
                     <p className="flex items-start gap-2 font-semibold"><VegMark type={d.veg_type} />{d.name}</p>
                     <p className="mt-1 flex-1 text-sm text-ink-soft">Spice {d.spice_level} of 5. {d.allergens.length ? `Contains ${d.allergens.join(", ").replaceAll("_", " ")}.` : "No listed allergens."}</p>
                     <div className="mt-2 flex items-center justify-between"><b className="text-lg">₹{d.price}</b>
@@ -71,15 +74,16 @@ export default function GroupApp() {
                         await call({ friend: name.trim(), dish_id: d.id, exclude_allergens: avoid });
                         setBusy("");
                       }}>{busy === d.id ? "Adding…" : "Add"}</button></div>
+                    </div>
                   </li>
                 ))}
               </ul>
               {dishes.length === 0 && <p className="mt-4">No dishes left. Clear one of the filters above.</p>}
             </div>
-            <aside className="rounded-3xl bg-surface p-5 lg:sticky lg:top-4" aria-live="polite">
+            <aside className="rounded-2xl bg-surface p-6 lg:sticky lg:top-4" aria-live="polite">
               <h2 className="font-display text-2xl">Everyone&apos;s cart</h2>
               <ul className="mt-2 divide-y divide-line">{group.items.map((i) => <li key={i.dish_id} className="flex justify-between gap-3 py-2"><span>{i.quantity} × {i.name}</span><span>₹{i.line_total}</span></li>)}</ul>
-              <p className="flex justify-between border-t-2 border-ink pt-2 text-lg font-bold"><span>Total</span><span>₹{group.total.toLocaleString("en-IN")}</span></p>
+              <p className="flex justify-between border-t border-line pt-2 text-lg font-bold"><span>Total</span><span>₹{group.total.toLocaleString("en-IN")}</span></p>
               {group.added.length > 0 && <ul className="mt-3 text-sm text-ink-soft">{group.added.map((a, i) => <li key={i}>{a.friend} added {a.quantity} × {a.dish}</li>)}</ul>}
               <p className="mt-3 text-sm text-ink-soft">Your friend reviews and places the order.</p>
             </aside>

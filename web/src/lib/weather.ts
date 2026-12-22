@@ -37,20 +37,22 @@ export function hourInIndia(now = new Date()): number {
   return Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", hourCycle: "h23" }).format(now));
 }
 
-export type Ideas = { reason: string; ideas: string[] };
+export type Ideas = { reason: string; ideas: { ask: string; photo: string }[] };
 
 /** Starters that suit the moment. Genie still checks each one against the menu and the user's rules. */
 export function ideasFor(city: string, hour: number, weather: Weather | null): Ideas {
-  const [when, meal] =
-    hour >= 5 && hour < 11 ? ["morning", "A South Indian breakfast"]
-    : hour >= 11 && hour < 16 ? ["afternoon", "A filling lunch in 40 minutes"]
-    : hour >= 16 && hour < 19 ? ["evening", "An evening snack under ₹200"]
-    : hour >= 19 && hour < 23 ? ["night", "Dinner for two under ₹800"]
-    : ["late night", "A light late-night bite"];
-  const mood = weather?.raining ? "Something hot and spicy for the rain"
-    : weather && weather.celsius >= 32 ? "Something light for a hot day"
-    : weather && weather.celsius <= 18 ? "Something warm and rich"
-    : "Spicy, under ₹300, in 30 minutes";
+  const [when, meal, mealPhoto] =
+    hour >= 5 && hour < 11 ? ["morning", "A South Indian breakfast", "Idli Sambar"]
+    : hour >= 11 && hour < 16 ? ["afternoon", "A filling lunch in 40 minutes", "Veg Thali (Coastal)"]
+    : hour >= 16 && hour < 19 ? ["evening", "An evening snack under ₹200", "Pani Puri"]
+    : hour >= 19 && hour < 23 ? ["night", "Dinner for two under ₹800", "Dal Makhani"]
+    : ["late night", "A light late-night bite", "Jeera Rice"];
+  const [mood, moodPhoto] = weather?.raining ? ["Something hot and spicy for the rain", "Mysore Masala Dosa"]
+    : weather && weather.celsius >= 32 ? ["Something light for a hot day", "Sprouts Chaat"]
+    : weather && weather.celsius <= 18 ? ["Something warm and rich", "Paneer Butter Masala"]
+    : ["Spicy, under ₹300, in 30 minutes", "Mysore Masala Dosa"];
   const sky = weather ? `, ${weather.celsius}°C${weather.raining ? " and raining" : ""}` : "";
-  return { reason: `${when[0].toUpperCase()}${when.slice(1)} in ${city}${sky}`, ideas: [mood, meal, "Kuch meetha khilao"] };
+  return { reason: `${when[0].toUpperCase()}${when.slice(1)} in ${city}${sky}`, ideas: [
+    { ask: mood, photo: moodPhoto }, { ask: meal, photo: mealPhoto }, { ask: "Kuch meetha khilao", photo: "Fruit Custard" },
+  ] };
 }

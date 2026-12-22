@@ -7,11 +7,13 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Cart, Order, PlaceResult, Preview, Profile, ToolError } from "@/lib/types";
 import type { Ideas } from "@/lib/weather";
+import { DishPhoto } from "./DishPhoto";
 import { FIRST_ASK } from "./Hero";
 import { LampArt } from "./LampArt";
 import { CartPanel, LiveStatus, PreviewCard, Tracker } from "./OrderCards";
 import { ProfileDialog } from "./ProfileDialog";
 import { ShareCart } from "./ShareCart";
+import { tiltHandlers } from "./tilt";
 import { ToolStep } from "./ToolStep";
 import { hush, speak, useVoice } from "./useVoice";
 
@@ -161,7 +163,7 @@ export default function ChatApp() {
   return (
     <div className="mx-auto grid h-dvh max-w-7xl grid-rows-[auto_auto_1fr] lg:grid-cols-[1fr_22rem] lg:grid-rows-[auto_1fr]">
       <header className="flex items-center gap-2 px-4 py-3 lg:col-span-2">
-        <Link href="/" className="flex items-center gap-2 font-display text-xl"><LampArt className="w-10" /> <span className="max-sm:sr-only">Twiggy Genie</span></Link>
+        <Link href="/" className="flex items-center gap-2 font-display text-xl"><LampArt className="w-10 text-action" /> <span className="max-sm:sr-only">Twiggy Genie</span></Link>
         <span className="flex-1" />
         {messages.length > 0 && <button className="btn text-sm" disabled={busy} onClick={() => setMessages([])}>New chat</button>}
         {state.profile && (
@@ -183,21 +185,26 @@ export default function ChatApp() {
         <div className="flex-1 overflow-y-auto py-4" role="log" aria-label="Conversation">
           {messages.length === 0 && (
             <div className="grid h-full content-center justify-items-start gap-5">
-              <LampArt className="w-24" />
-              <h1 className="font-display text-4xl text-balance sm:text-5xl">What are you hungry for?</h1>
+              <h1 className="font-display text-4xl text-balance sm:text-6xl">What are you hungry for?</h1>
               {ideas && (
                 <div>
                   <p className="mb-3 text-ink-soft">{ideas.reason}</p>
-                  <div className="flex flex-wrap gap-2">
-                    {[...ideas.ideas, ...(state.order ? ["My usual, please"] : [])].map((idea) => <button key={idea} className="btn-quiet" onClick={() => send(idea)}>{idea}</button>)}
+                  <div className="grid max-w-2xl grid-cols-2 gap-3 sm:grid-cols-3">
+                    {ideas.ideas.map(({ ask, photo }) => (
+                      <button key={ask} {...tiltHandlers} className="tilt flex flex-col overflow-hidden rounded-xl bg-surface text-left" onClick={() => send(ask)}>
+                        <span className="block overflow-hidden"><DishPhoto name={photo} className="aspect-3/2 w-full" /></span>
+                        <span className="block p-3 leading-snug">{ask}</span>
+                      </button>
+                    ))}
                   </div>
+                  {state.order && <button className="btn-quiet mt-4" onClick={() => send("My usual, please")}>My usual, please</button>}
                 </div>
               )}
             </div>
           )}
           <div className="grid gap-5">
             {messages.map((m) => m.role === "user" ? (
-              <p key={m.id} className="ml-auto max-w-[85%] rounded-3xl rounded-br-md bg-ink px-4 py-2.5 whitespace-pre-wrap text-field">
+              <p key={m.id} className="ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-raised px-4 py-2.5 text-lg whitespace-pre-wrap">
                 {m.parts.map((p) => (p.type === "text" ? p.text : "")).join("")}
               </p>
             ) : (
@@ -226,9 +233,9 @@ export default function ChatApp() {
                 })}
               </div>
             ))}
-            {status === "submitted" && <p className="flex items-center gap-3 text-ink-soft"><LampArt className="lamp-busy w-12 text-ink" /> Genie is thinking</p>}
+            {status === "submitted" && <p className="flex items-center gap-3 text-ink-soft"><LampArt className="lamp-busy w-11 text-action" /> Genie is thinking</p>}
             {error && (
-              <div role="alert" className="flex flex-wrap items-center gap-3 rounded-2xl border-2 border-action p-3">
+              <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-nonveg p-3">
                 <span>{readable(error)}</span><button className="btn-quiet" onClick={() => void regenerate()}>Try again</button>
               </div>
             )}
@@ -236,21 +243,21 @@ export default function ChatApp() {
           <div ref={end} className="h-4" />
         </div>
         {voice.problem && <p role="alert" className="mb-2 text-sm">{voice.problem}</p>}
-        <form onSubmit={(e) => { e.preventDefault(); send(text); }} className="flex items-end gap-2 rounded-3xl border-2 border-ink bg-surface p-1.5">
+        <form onSubmit={(e) => { e.preventDefault(); send(text); }} className="flex items-end gap-2 rounded-xl border border-line bg-field-deep p-2 focus-within:border-action">
           <label htmlFor="message" className="sr-only">Message Genie</label>
           <textarea id="message" ref={input} rows={1} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(text); } }}
             placeholder={voice.listening ? "Listening…" : "Tell Genie what you'd like"} className="field-sizing-content max-h-40 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-3 py-2 text-lg outline-none placeholder:text-ink-soft" />
           {voice.supported && !busy && (
             <button type="button" onClick={voice.toggle} aria-pressed={voice.listening} aria-label={voice.listening ? "Stop listening" : "Talk to Genie"}
-              className={`grid size-11 shrink-0 place-items-center rounded-full border-2 ${voice.listening ? "animate-pulse border-action bg-action text-action-ink" : "border-line"}`}>
+              className={`grid size-11 shrink-0 place-items-center rounded-lg border ${voice.listening ? "animate-pulse border-action bg-action text-action-ink" : "border-line"}`}>
               <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
             </button>
           )}
           {busy ? <button type="button" className="btn-quiet" onClick={() => void stop()}>Stop</button> : <button className="btn-main" disabled={!text.trim()}>Send</button>}
         </form>
       </main>
-      <aside className="m-4 mt-0 hidden overflow-y-auto rounded-3xl bg-surface p-5 lg:block">{side}</aside>
+      <aside className="m-4 mt-0 hidden overflow-y-auto rounded-2xl bg-surface p-6 lg:block">{side}</aside>
       {editing && state.profile && <ProfileDialog profile={state.profile} onClose={() => setEditing(false)} onSaved={() => void refresh()} />}
     </div>
   );

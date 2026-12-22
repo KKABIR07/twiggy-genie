@@ -93,6 +93,9 @@ Full replies are in [web/evals/results/latest.json](web/evals/results/latest.jso
 - **Hinglish**, typed or spoken.
 - **Group orders:** friends add dishes from a shared link without an account. The host's diet and allergy rules cover the whole cart, and only the host can order.
 - **Suggestions** from the time of day and live weather (Open-Meteo).
+- **Interactive 3D opening scene** (React Three Fiber). Dishes lift, turn and light up under the pointer, and clicking one starts an order. Devices without 3D, or with reduced motion, get a still picture.
+
+The food photography was generated with Higgsfield. It shows the kind of dish, not the exact plate, so allergy information comes only from the restaurant data.
 
 ## Run locally
 

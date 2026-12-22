@@ -1,57 +1,40 @@
 @import "tailwindcss";
 
-/* Turmeric field, beetroot ink, rani pink actions, steel surfaces, leaf green for veg. */
+/* Curry-leaf green, aged brass, warm ivory. One dark theme, matched to the food photography. */
 :root {
-  --field: #ffc42e;
-  --field-deep: #f2a900;
-  --ink: #3b0a2a;
-  --ink-soft: #6d4059;
-  --surface: #ffffff;
-  --steel: #eef1f3;
-  --line: #d3d9de;
-  --action: #c2185b;
-  --action-ink: #ffffff;
-  --veg: #1b7a43;
-  --nonveg: #96381b;
-  --egg: #a86b00;
-  color-scheme: light;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --field: #2b0a1f;
-    --field-deep: #3d1230;
-    --ink: #ffdf8a;
-    --ink-soft: #d3a9bb;
-    --surface: #3a1229;
-    --steel: #220718;
-    --line: #63304c;
-    --action: #ff6fa3;
-    --action-ink: #2b0a1f;
-    --veg: #6fd39a;
-    --nonveg: #f0987a;
-    --egg: #f2bd55;
-    color-scheme: dark;
-  }
+  --field: #10211b;
+  --field-deep: #0a1712;
+  --surface: #182d25;
+  --raised: #213a30;
+  --line: #3a5446;
+  --ink: #f4eddd;
+  --ink-soft: #b5c1b2;
+  --action: #dfb76c;
+  --action-ink: #1c1505;
+  --veg: #86d39a;
+  --nonveg: #f59b7b;
+  --egg: #f2c663;
+  color-scheme: dark;
 }
 @theme inline {
   --color-field: var(--field);
   --color-field-deep: var(--field-deep);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
   --color-ink: var(--ink);
   --color-ink-soft: var(--ink-soft);
-  --color-surface: var(--surface);
-  --color-steel: var(--steel);
-  --color-line: var(--line);
   --color-action: var(--action);
   --color-action-ink: var(--action-ink);
   --color-veg: var(--veg);
   --color-nonveg: var(--nonveg);
   --color-egg: var(--egg);
-  --font-sans: var(--font-mukta);
-  --font-display: var(--font-rozha);
+  --font-sans: var(--font-body);
+  --font-display: var(--font-title);
 }
 @layer base {
   body {
-    background: var(--steel);
+    background: var(--field);
     color: var(--ink);
   }
   button:not(:disabled),
@@ -59,38 +42,46 @@
     cursor: pointer;
   }
   :focus-visible {
-    outline: 3px solid var(--action);
-    outline-offset: 2px;
+    outline: 2px solid var(--action);
+    outline-offset: 3px;
+  }
+  ::selection {
+    background: var(--action);
+    color: var(--action-ink);
   }
 }
 @utility btn {
-  @apply inline-flex min-h-11 items-center justify-center rounded-full px-5 font-semibold transition-transform active:scale-[0.98] disabled:opacity-50;
+  @apply inline-flex min-h-11 items-center justify-center rounded-lg px-5 font-medium transition-colors duration-200 disabled:opacity-50;
 }
 @utility btn-main {
-  @apply btn bg-action text-action-ink;
+  @apply btn bg-action font-semibold text-action-ink hover:bg-[#efcd8b];
 }
 @utility btn-quiet {
-  @apply btn border-2 border-ink/25 text-ink hover:border-ink;
+  @apply btn border border-line text-ink hover:border-action hover:text-action;
 }
 @utility input {
-  @apply min-h-11 w-full rounded-xl border-2 border-line bg-surface px-3 text-ink placeholder:text-ink-soft focus:border-action;
+  @apply min-h-11 w-full rounded-lg border border-line bg-field-deep px-3 text-ink placeholder:text-ink-soft focus:border-action;
 }
 .tilt {
-  transform: perspective(700px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg))
-    translateY(var(--lift, 0));
-  transition: transform 0.2s ease-out, box-shadow 0.2s ease-out;
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(var(--lift, 0));
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.35s;
 }
 .tilt:hover {
-  --lift: -4px;
-  box-shadow: 0 14px 28px -14px color-mix(in srgb, var(--ink) 55%, transparent);
+  --lift: -6px;
+  box-shadow: 0 24px 40px -20px rgb(0 0 0 / 0.75);
+}
+.tilt img {
+  transition: transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.tilt:hover img {
+  transform: scale(1.05);
 }
 .lamp-busy {
-  animation: rub 0.9s ease-in-out infinite;
-  transform-origin: 50% 90%;
+  animation: breathe 1.8s ease-in-out infinite;
 }
-@keyframes rub {
-  0%, 100% { transform: rotate(-5deg); }
-  50% { transform: rotate(5deg); }
+@keyframes breathe {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after {
@@ -98,5 +89,5 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
-  .tilt { transform: none; }
+  .tilt, .tilt:hover img { transform: none; }
 }

@@ -26,7 +26,9 @@ test("3D dishes react to the pointer", async ({ page }) => {
 test("reduced motion gets a still picture", async ({ browser }) => {
   const page = await (await browser.newContext({ reducedMotion: "reduce" })).newPage();
   await page.goto("/");
-  await expect(page.getByTestId("stage").locator("svg")).toBeVisible();
+  const still = page.getByTestId("stage").getByRole("img");
+  await expect(still).toHaveCSS("opacity", "1");
+  expect(await still.evaluate((img: HTMLImageElement) => img.decode().then(() => img.naturalWidth))).toBeGreaterThan(1000);
   await expect(page.locator("canvas")).toHaveCount(0);
 });
 

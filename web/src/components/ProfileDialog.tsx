@@ -20,7 +20,7 @@ export function ProfileDialog({ profile, onClose, onSaved }: { profile: Profile;
   }
 
   return (
-    <dialog ref={dialog} onClose={onClose} className="m-auto w-[min(36rem,calc(100vw-2rem))] rounded-3xl bg-surface p-6 text-ink backdrop:bg-black/50">
+    <dialog ref={dialog} onClose={onClose} className="m-auto w-[min(36rem,calc(100vw-2rem))] rounded-2xl border border-line bg-surface p-6 text-ink backdrop:bg-black/50">
       <div className="mb-5 flex items-center justify-between">
         <h2 className="font-display text-3xl">Profile</h2>
         <button className="btn-quiet" onClick={() => dialog.current?.close()}>Close</button>
@@ -36,10 +36,10 @@ export function ProfileDialog({ profile, onClose, onSaved }: { profile: Profile;
       <hr className="my-6 border-line" />
       <h3 className="text-lg font-bold">Order from another assistant</h3>
       <p className="text-ink-soft">Connect Claude, Cursor or any MCP client to <code className="break-all">{MCP_URL}</code> with this token. Creating a new one turns off the old one.</p>
-      {token ? <code className="mt-3 block rounded-xl bg-steel p-3 text-sm break-all select-all">{token}</code> : (
+      {token ? <code className="mt-3 block rounded-lg bg-field-deep p-3 text-sm break-all select-all">{token}</code> : (
         <button className="btn-quiet mt-3" onClick={async () => { const made = await call("mcp-token", "POST"); if (made) setToken(made.token); }}>Create token</button>
       )}
-      {message && <p role="alert" className="mt-4 rounded-xl border-2 border-action px-4 py-2">{message}</p>}
+      {message && <p role="alert" className="mt-4 rounded-lg border border-nonveg px-4 py-2">{message}</p>}
     </dialog>
   );
 }

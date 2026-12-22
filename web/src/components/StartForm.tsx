@@ -33,10 +33,10 @@ export function StartForm() {
 
   return (
     <form onSubmit={submit} className="grid gap-6">
-      <div className="grid grid-cols-3 gap-1 rounded-full bg-steel p-1">
+      <div className="grid grid-cols-3 gap-1 rounded-lg bg-field-deep p-1">
         {TABS.map(([value, label]) => (
           <button key={value} type="button" aria-pressed={mode === value} onClick={() => { setMode(value); setError(""); }}
-            className={`min-h-11 rounded-full px-2 text-sm font-semibold sm:text-base ${mode === value ? "bg-ink text-field" : ""}`}>{label}</button>
+            className={`min-h-11 rounded-md px-2 text-sm font-semibold sm:text-base ${mode === value ? "bg-raised text-ink" : ""}`}>{label}</button>
         ))}
       </div>
       {mode !== "guest" && (
@@ -51,7 +51,7 @@ export function StartForm() {
       {mode === "signup" && (
         <label className="font-semibold">Delivery address<input name="address_line" maxLength={200} autoComplete="street-address" placeholder="Flat, street, area" className="input mt-1 font-normal" /></label>
       )}
-      {error && <p role="alert" className="rounded-xl border-2 border-action px-4 py-2">{error}</p>}
+      {error && <p role="alert" className="rounded-lg border border-nonveg px-4 py-2">{error}</p>}
       <button disabled={busy} className="btn-main text-lg">{busy ? "One moment…" : ACTION[mode]}</button>
     </form>
   );

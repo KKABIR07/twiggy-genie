@@ -1,5 +1,6 @@
 "use client";
 
+import { DishPhoto } from "./DishPhoto";
 import type { Cart, Order, OrderStatus, Preview } from "@/lib/types";
 
 const rupees = (n: number) => `₹${n.toLocaleString("en-IN")}`;
@@ -13,12 +14,14 @@ export function PreviewCard({ preview, active, second, onYes, onChange }: {
 }) {
   const { cart } = preview;
   return (
-    <section aria-label="Order preview" className="my-2 max-w-md rounded-2xl border-2 border-ink bg-surface p-4">
-      <h3 className="font-display text-xl">{second ? "One more yes, please" : cart.restaurant?.name}</h3>
+    <section aria-label="Order preview" className="my-3 max-w-md overflow-hidden rounded-2xl bg-surface shadow-xl">
+      {!second && <div className="flex">{cart.items.slice(0, 3).map((i) => <DishPhoto key={i.dish_id} name={i.name} className="h-44 min-w-0 flex-1" />)}</div>}
+      <div className="p-5">
+      <h3 className="font-display text-2xl">{second ? "One more yes, please" : cart.restaurant?.name}</h3>
       <ul className="mt-2 divide-y divide-line">
         {cart.items.map((i) => <li key={i.dish_id} className="flex justify-between gap-4 py-1.5"><span>{i.quantity} × {i.name}</span><span>{rupees(i.line_total)}</span></li>)}
       </ul>
-      <p className="mt-2 flex justify-between border-t-2 border-ink pt-2 text-lg font-bold"><span>Total</span><span>{rupees(cart.total)}</span></p>
+      <p className="mt-2 flex justify-between border-t border-line pt-3 text-lg font-bold"><span>Total</span><span>{rupees(cart.total)}</span></p>
       <p className="text-ink-soft">About {cart.eta_minutes} minutes to {preview.deliver_to}</p>
       {cart.warnings.map((w) => <p key={w} className="mt-1 font-semibold text-nonveg">{w.replaceAll("Rs ", "₹")}</p>)}
       {active && (
@@ -27,21 +30,22 @@ export function PreviewCard({ preview, active, second, onYes, onChange }: {
           <button onClick={onChange} className="btn-quiet">Change something</button>
         </div>
       )}
+      </div>
     </section>
   );
 }
 
 export function CartPanel({ cart, busy, setQuantity }: { cart: Cart | null; busy: boolean; setQuantity: (dishId: string, quantity: number) => void }) {
   if (!cart?.items.length) return <p className="text-ink-soft">Nothing here yet. Ask Genie for a dish and it will appear.</p>;
-  const step = "grid size-11 place-items-center rounded-full border-2 border-line text-xl hover:border-ink disabled:opacity-50";
+  const step = "grid size-11 place-items-center rounded-lg border border-line text-xl hover:border-action disabled:opacity-50";
   return (
     <div data-testid="cart">
       <p className="font-semibold">{cart.restaurant?.name}</p>
       <ul className="mt-2 divide-y divide-line">
         {cart.items.map((i) => (
           <li key={i.dish_id} className="py-3">
-            <p className="flex justify-between gap-3"><span>{i.name}</span><b>{rupees(i.line_total)}</b></p>
-            <div className="mt-1 flex items-center gap-3">
+            <div className="flex items-start gap-3"><DishPhoto name={i.name} className="size-14 shrink-0 rounded-lg" /><span className="flex-1 leading-snug">{i.name}</span><b>{rupees(i.line_total)}</b></div>
+            <div className="mt-2 flex items-center gap-3">
               <button disabled={busy} className={step} aria-label={i.quantity === 1 ? `Remove ${i.name}` : `One less ${i.name}`} onClick={() => setQuantity(i.dish_id, i.quantity - 1)}>−</button>
               <span aria-label="Quantity" className="w-6 text-center">{i.quantity}</span>
               <button disabled={busy || i.quantity >= 50} className={step} aria-label={`One more ${i.name}`} onClick={() => setQuantity(i.dish_id, i.quantity + 1)}>+</button>
@@ -49,7 +53,7 @@ export function CartPanel({ cart, busy, setQuantity }: { cart: Cart | null; busy
           </li>
         ))}
       </ul>
-      <p className="flex justify-between border-t-2 border-ink pt-3 text-xl font-bold"><span>Total</span><span>{rupees(cart.total)}</span></p>
+      <p className="flex justify-between border-t border-line pt-3 text-xl font-bold"><span>Total</span><span>{rupees(cart.total)}</span></p>
       <p className="text-ink-soft">About {cart.eta_minutes} minutes</p>
       {cart.warnings.map((w) => <p key={w} className="mt-1 text-sm font-semibold text-nonveg">{w.replaceAll("Rs ", "₹")}</p>)}
     </div>
@@ -61,7 +65,7 @@ export function LiveStatus({ order }: { order: Order }) {
   const label = STAGES.find(([s]) => s === order.status)?.[1] ?? "Cancelled";
   const at = order.history.at(-1)?.at;
   return (
-    <p role="status" data-testid="live-status" className="my-2 flex max-w-md items-center gap-3 rounded-2xl border-2 border-veg bg-surface p-4">
+    <p role="status" data-testid="live-status" className="my-2 flex max-w-md items-center gap-3 rounded-xl border border-veg/60 bg-surface p-4">
       <span aria-hidden className="size-4 shrink-0 rounded-full bg-veg ring-4 ring-veg/25" />
       <span className="flex-1"><b className="block text-lg">{label}</b>{order.restaurant_name}, {rupees(order.total)}</span>
       {at && <span className="text-sm">{new Date(at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}</span>}
