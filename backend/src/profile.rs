@@ -1,6 +1,6 @@
 use crate::error::AppError;
 use serde::{Deserialize, Serialize};
-use sqlx::{PgConnection, PgPool};
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 pub const KNOWN_ALLERGENS: [&str; 7] =
@@ -170,13 +170,13 @@ pub async fn save(
 
 type ProfileRow = (String, Vec<String>, String, String, f64, f64, i32);
 
-pub async fn load(pool: &PgPool, user_id: Uuid) -> Result<Profile, AppError> {
+pub async fn load(conn: &mut PgConnection, user_id: Uuid) -> Result<Profile, AppError> {
     let (diet, allergens, city, address_line, lat, lng, budget): ProfileRow = sqlx::query_as(
         "SELECT diet, allergens, city, address_line, lat, lng, budget
          FROM profiles WHERE user_id = $1",
     )
     .bind(user_id)
-    .fetch_one(pool)
+    .fetch_one(conn)
     .await?;
     let unverified_allergens =
         allergens.iter().filter(|a| !KNOWN_ALLERGENS.contains(&a.as_str())).cloned().collect();

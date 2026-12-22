@@ -17,6 +17,11 @@ pub enum AppError {
     BadCredentials,
     #[error("An account with this email already exists.")]
     EmailTaken,
+    #[error("{0}")]
+    NotFound(String),
+    /// A business or safety rule refused the request.
+    #[error("{message}")]
+    Rule { code: &'static str, message: String },
     #[error("Too many requests. Try again in a minute.")]
     RateLimited,
     #[error("Something went wrong. Please try again.")]
@@ -24,12 +29,18 @@ pub enum AppError {
 }
 
 impl AppError {
+    pub fn rule(code: &'static str, message: impl Into<String>) -> Self {
+        Self::Rule { code, message: message.into() }
+    }
+
     pub fn code(&self) -> &'static str {
         match self {
             Self::Invalid(_) => "INVALID_INPUT",
             Self::Unauthorized => "UNAUTHORIZED",
             Self::BadCredentials => "BAD_CREDENTIALS",
             Self::EmailTaken => "EMAIL_TAKEN",
+            Self::NotFound(_) => "NOT_FOUND",
+            Self::Rule { code, .. } => code,
             Self::RateLimited => "RATE_LIMITED",
             Self::Internal(_) => "INTERNAL",
         }
@@ -40,6 +51,8 @@ impl AppError {
             Self::Invalid(_) => StatusCode::BAD_REQUEST,
             Self::Unauthorized | Self::BadCredentials => StatusCode::UNAUTHORIZED,
             Self::EmailTaken => StatusCode::CONFLICT,
+            Self::NotFound(_) => StatusCode::NOT_FOUND,
+            Self::Rule { .. } => StatusCode::UNPROCESSABLE_ENTITY,
             Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }

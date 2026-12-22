@@ -258,7 +258,7 @@ pub async fn get_profile(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Profile>, AppError> {
-    Ok(Json(profile::load(&state.pool, user.id).await?))
+    Ok(Json(profile::load(&mut *state.pool.acquire().await?, user.id).await?))
 }
 
 pub async fn put_profile(
@@ -270,7 +270,7 @@ pub async fn put_profile(
     let mut tx = state.pool.begin().await?;
     profile::save(&mut tx, user.id, &input).await?;
     tx.commit().await?;
-    Ok(Json(profile::load(&state.pool, user.id).await?))
+    Ok(Json(profile::load(&mut *state.pool.acquire().await?, user.id).await?))
 }
 
 /// Creates a token for connecting an outside client. Replaces the previous one.

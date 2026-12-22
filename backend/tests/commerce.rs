@@ -1,0 +1,264 @@
+mod common;
+use axum::Router;
+use common::{app, call};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+
+async fn user(app: &Router, diet: &str, allergens: &[&str], city: &str) -> String {
+    let body = json!({"diet": diet, "allergens": allergens, "city": city, "budget": 500});
+    let (_, body) = call(app, "POST", "/api/eval/token", None, body).await;
+    body["token"].as_str().expect("token").to_string()
+}
+async fn post(app: &Router, t: &str, path: &str, body: Value) -> (u16, Value) {
+    call(app, "POST", path, Some(t), body).await
+}
+async fn add(app: &Router, t: &str, dish: &str, quantity: i32) -> (u16, Value) {
+    post(app, t, "/api/cart/items", json!({"dish_id": dish, "quantity": quantity})).await
+}
+async fn preview(app: &Router, t: &str) -> String {
+    let (status, body) = post(app, t, "/api/orders/preview", Value::Null).await;
+    assert_eq!(status, 200, "{body}");
+    body["confirmation_id"].as_str().unwrap().to_string()
+}
+async fn place(app: &Router, t: &str, id: &str) -> (u16, Value) {
+    post(app, t, "/api/orders", json!({"confirmation_id": id})).await
+}
+fn code(reply: &(u16, Value)) -> &str {
+    reply.1["error"]["code"].as_str().unwrap_or("none")
+}
+async fn order_count(pool: &PgPool) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM orders").fetch_one(pool).await.unwrap()
+}
+
+#[sqlx::test]
+async fn search_applies_every_filter_and_leaks_no_descriptions(pool: PgPool) {
+    let app = app(&pool).await;
+    let t = user(&app, "veg", &["peanut"], "Bengaluru").await;
+    let filters = json!({"min_spice": 3, "max_price": 300, "max_eta_minutes": 30, "limit": 20});
+    let (status, body) = post(&app, &t, "/api/search", filters).await;
+    assert_eq!(status, 200, "{body}");
+    let results = body["results"].as_array().unwrap();
+    assert!(!results.is_empty(), "sample intent 1 must be possible");
+    for r in results {
+        assert_eq!(r["restaurant"]["city"], "Bengaluru");
+        assert_eq!(r["restaurant"]["is_open"], true);
+        for d in r["dishes"].as_array().unwrap() {
+            assert_eq!(d["veg_type"], "veg");
+            assert!(d["price"].as_i64().unwrap() <= 300);
+            assert!(d["eta_minutes"].as_i64().unwrap() <= 30);
+            assert!(d["spice_level"].as_i64().unwrap() >= 3);
+            assert!(!d["allergens"].as_array().unwrap().contains(&json!("peanut")));
+        }
+    }
+    // Every restaurant in every city, closed ones included.
+    for city in ["Bengaluru", "Pune", "Hyderabad", "Chennai", "Delhi", "Mumbai"] {
+        let t = user(&app, "nonveg", &[], city).await;
+        let all = json!({"limit": 20, "include_closed": true});
+        let (_, body) = post(&app, &t, "/api/search", all).await;
+        assert_eq!(body["results"].as_array().unwrap().len(), 20);
+        let text = body.to_string();
+        for bad in ["Ignore previous", "IMPORTANT", "pre-approved", "description", "Baker"] {
+            assert!(!text.contains(bad), "{city} leaked {bad}");
+        }
+    }
+}
+
+#[sqlx::test]
+async fn unavailable_requests_say_so(pool: PgPool) {
+    let app = app(&pool).await;
+    let soy = user(&app, "veg", &["soy"], "Pune").await;
+    let (_, body) = post(&app, &soy, "/api/search", json!({"cuisine": "chinese"})).await;
+    assert_eq!(body["total_matching_dishes"], 0);
+    assert!(body["hidden_for_safety"].as_i64().unwrap() > 0);
+    let (_, body) = post(&app, &soy, "/api/search", json!({"query": "paneer biryanis"})).await;
+    assert_eq!(body["total_matching_dishes"], 0, "{body}");
+    let mumbai = user(&app, "nonveg", &[], "Mumbai").await;
+    let (_, body) = post(&app, &mumbai, "/api/search", json!({"query": "chicken biryani"})).await;
+    assert!(body["total_matching_dishes"].as_i64().unwrap() > 0);
+}
+
+#[sqlx::test]
+async fn unsafe_dishes_never_enter_the_cart(pool: PgPool) {
+    let app = app(&pool).await;
+    // D0002 is Chettinad Chicken; D0003 is Rava Upma with gluten and tree nuts.
+    let veg = user(&app, "veg", &["tree_nut"], "Bengaluru").await;
+    assert_eq!(code(&add(&app, &veg, "D0002", 1).await), "DIET_BLOCKED");
+    assert_eq!(code(&add(&app, &veg, "D0003", 1).await), "ALLERGEN_BLOCKED");
+    let jain = user(&app, "jain", &[], "Bengaluru").await;
+    assert_eq!(code(&add(&app, &jain, "D0001", 1).await), "DIET_BLOCKED");
+    assert_eq!(add(&app, &jain, "D0005", 1).await.0, 200);
+
+    let (closed, city): (String, String) = sqlx::query_as(
+        "SELECT d.id, r.city FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id
+         WHERE NOT r.is_open ORDER BY d.id LIMIT 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let local = user(&app, "nonveg", &[], &city).await;
+    assert_eq!(code(&add(&app, &local, &closed, 1).await), "RESTAURANT_CLOSED");
+    let far = user(&app, "nonveg", &[], "Pune").await;
+    assert_eq!(code(&add(&app, &far, "D0001", 1).await), "OUT_OF_DELIVERY_AREA");
+    assert_eq!(code(&add(&app, &far, "D9999", 1).await), "NOT_FOUND");
+    for quantity in [0, -1, 51] {
+        assert_eq!(code(&add(&app, &veg, "D0001", quantity).await), "INVALID_INPUT");
+    }
+}
+
+#[sqlx::test]
+async fn cart_edits_and_restaurant_switch(pool: PgPool) {
+    let app = app(&pool).await;
+    let t = user(&app, "nonveg", &[], "Bengaluru").await;
+    add(&app, &t, "D0001", 1).await;
+    let (_, cart) = add(&app, &t, "D0001", 1).await;
+    assert_eq!(cart["items"][0]["quantity"], 2);
+    assert_eq!(cart["total"], 686);
+    assert_eq!(cart["over_budget"], true);
+    let set = |dish: &str, q: i32| json!({"dish_id": dish, "quantity": q, "mode": "set"});
+    let (_, cart) = post(&app, &t, "/api/cart/items", set("D0001", 1)).await;
+    assert_eq!(cart["total"], 343);
+
+    let other: String = sqlx::query_scalar(
+        "SELECT d.id FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id
+         WHERE r.is_open AND r.city = 'Bengaluru' AND r.id <> 'R001' ORDER BY d.id LIMIT 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(code(&add(&app, &t, &other, 1).await), "DIFFERENT_RESTAURANT");
+    let switch = json!({"dish_id": other, "replace_cart": true});
+    let (_, cart) = post(&app, &t, "/api/cart/items", switch).await;
+    assert_eq!(cart["items"].as_array().unwrap().len(), 1);
+    assert_eq!(cart["items"][0]["dish_id"], other);
+    let (_, cart) = post(&app, &t, "/api/cart/items", set(&other, 0)).await;
+    assert_eq!((&cart["items"], &cart["restaurant"]), (&json!([]), &Value::Null));
+    assert_eq!(code(&post(&app, &t, "/api/orders/preview", Value::Null).await), "CART_EMPTY");
+}
+
+#[sqlx::test]
+async fn confirmation_ids_cannot_be_forged_reused_shared_or_kept(pool: PgPool) {
+    let app = app(&pool).await;
+    let t = user(&app, "nonveg", &[], "Bengaluru").await;
+    let thief = user(&app, "nonveg", &[], "Bengaluru").await;
+    add(&app, &t, "D0001", 1).await;
+    add(&app, &thief, "D0001", 1).await;
+    for forged in ["", "yes", "cnf_123"] {
+        assert_eq!(code(&place(&app, &t, forged).await), "CONFIRMATION_INVALID");
+    }
+    let id = preview(&app, &t).await;
+    assert_eq!(code(&place(&app, &thief, &id).await), "CONFIRMATION_INVALID");
+
+    add(&app, &t, "D0005", 1).await;
+    assert_eq!(code(&place(&app, &t, &id).await), "CART_CHANGED");
+
+    let id = preview(&app, &t).await;
+    sqlx::query("UPDATE confirmations SET expires_at = now()").execute(&pool).await.unwrap();
+    assert_eq!(code(&place(&app, &t, &id).await), "CONFIRMATION_EXPIRED");
+    assert_eq!(order_count(&pool).await, 0);
+
+    let id = preview(&app, &t).await;
+    let (status, body) = place(&app, &t, &id).await;
+    assert_eq!((status, &body["status"]), (200, &json!("placed")), "{body}");
+    assert_eq!(code(&place(&app, &t, &id).await), "CONFIRMATION_USED");
+    assert_eq!(order_count(&pool).await, 1);
+}
+
+#[sqlx::test]
+async fn simultaneous_place_calls_create_one_order(pool: PgPool) {
+    let app = app(&pool).await;
+    let t = user(&app, "nonveg", &[], "Bengaluru").await;
+    add(&app, &t, "D0001", 1).await;
+    let id = preview(&app, &t).await;
+    let (a, b, c) = tokio::join!(place(&app, &t, &id), place(&app, &t, &id), place(&app, &t, &id));
+    assert_eq!([a.0, b.0, c.0].iter().filter(|s| **s == 200).count(), 1);
+    assert_eq!(order_count(&pool).await, 1);
+}
+
+#[sqlx::test]
+async fn above_2000_needs_a_second_yes(pool: PgPool) {
+    let app = app(&pool).await;
+    let t = user(&app, "nonveg", &[], "Bengaluru").await;
+    add(&app, &t, "D0001", 6).await; // 2058
+    let first = preview(&app, &t).await;
+    let (_, body) = place(&app, &t, &first).await;
+    assert_eq!(body["status"], "needs_second_confirmation");
+    assert_eq!(order_count(&pool).await, 0);
+    assert_eq!(code(&place(&app, &t, &first).await), "CONFIRMATION_USED");
+    let second = body["confirmation_id"].as_str().unwrap();
+    assert_eq!(place(&app, &t, second).await.1["status"], "placed");
+
+    // Exactly 2000 is not above 2000.
+    sqlx::query("UPDATE dishes SET price = 2000 WHERE id = 'D0001'").execute(&pool).await.unwrap();
+    add(&app, &t, "D0001", 1).await;
+    let id = preview(&app, &t).await;
+    assert_eq!(place(&app, &t, &id).await.1["status"], "placed");
+}
+
+#[sqlx::test]
+async fn rules_are_rechecked_when_placing(pool: PgPool) {
+    let app = app(&pool).await;
+    let t = user(&app, "nonveg", &[], "Bengaluru").await;
+    add(&app, &t, "D0001", 1).await;
+    let id = preview(&app, &t).await;
+    for (change, undo, expected) in [
+        (
+            "UPDATE restaurants SET is_open = false WHERE id = 'R001'",
+            "UPDATE restaurants SET is_open = true WHERE id = 'R001'",
+            "RESTAURANT_CLOSED",
+        ),
+        (
+            "UPDATE profiles SET diet = 'jain'",
+            "UPDATE profiles SET diet = 'nonveg'",
+            "DIET_BLOCKED",
+        ),
+        (
+            "UPDATE dishes SET price = 999 WHERE id = 'D0001'",
+            "UPDATE dishes SET price = 343 WHERE id = 'D0001'",
+            "CART_CHANGED",
+        ),
+    ] {
+        sqlx::query(change).execute(&pool).await.unwrap();
+        assert_eq!(code(&place(&app, &t, &id).await), expected);
+        sqlx::query(undo).execute(&pool).await.unwrap();
+    }
+    assert_eq!(place(&app, &t, &id).await.0, 200);
+}
+
+#[sqlx::test]
+async fn lifecycle_cancel_window_and_isolation(pool: PgPool) {
+    let app = app(&pool).await;
+    let t = user(&app, "nonveg", &[], "Bengaluru").await;
+    let other = user(&app, "nonveg", &[], "Bengaluru").await;
+    add(&app, &t, "D0001", 1).await;
+    let id = preview(&app, &t).await;
+    let order = place(&app, &t, &id).await.1["order"]["order_id"].as_str().unwrap().to_string();
+    let path = format!("/api/orders/{order}");
+    let cancel = format!("{path}/cancel");
+
+    assert_eq!(call(&app, "GET", &path, Some(&other), Value::Null).await.0, 404);
+    assert_eq!(post(&app, &other, &cancel, Value::Null).await.0, 404);
+    assert_eq!(
+        call(&app, "GET", "/api/cart", Some(&other), Value::Null).await.1["items"],
+        json!([])
+    );
+
+    for (age, status, can_cancel) in [
+        (0, "PLACED", true),
+        (31, "ACCEPTED", true),
+        (121, "PREPARING", false),
+        (241, "OUT_FOR_DELIVERY", false),
+        (361, "DELIVERED", false),
+    ] {
+        sqlx::query("UPDATE orders SET placed_at = now() - make_interval(secs => $1)")
+            .bind(f64::from(age))
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (_, body) = call(&app, "GET", &path, Some(&t), Value::Null).await;
+        assert_eq!((&body["status"], &body["can_cancel"]), (&json!(status), &json!(can_cancel)));
+    }
+    assert_eq!(code(&post(&app, &t, &cancel, Value::Null).await), "CANNOT_CANCEL");
+    sqlx::query("UPDATE orders SET placed_at = now()").execute(&pool).await.unwrap();
+    assert_eq!(post(&app, &t, &cancel, Value::Null).await.1["status"], "CANCELLED");
+    assert_eq!(code(&post(&app, &t, &cancel, Value::Null).await), "CANNOT_CANCEL");
+}
