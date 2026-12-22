@@ -24,7 +24,9 @@ The lesson: when code owns a rule, the prompt should describe how to react to it
 
 **A failure that remains on the smaller model.** On Haiku 5.5, case O6 ("swap the paneer for something less spicy") offered a dish from another restaurant instead of swapping. Sonnet 5.6 finds one in the same kitchen. That case and O10 are the two of our own that Haiku failed, and Sonnet passed all 12.
 
-**Failures the evals did not catch.** Reading replies by hand, we saw Genie mention "other charges" that do not exist, and ramble while comparing ratings. Both were fixed in the prompt. Connecting Claude Code also showed that our tool schemas used a number format some clients do not recognise. That is now covered by a test.
+**A regression the evals did catch.** When we added the picture menu, "jain food, gluten free" (S9, S16 and S37) started returning a menu instead of choosing a dish, so "yes" had nothing to order. The new instruction for browsing was too broad. We narrowed it to people who ask to see options, said that naming a kind of food is an order, and ran all 52 cases again. We changed the agent, not the test.
+
+**Failures the evals did not catch.** Listening to Genie through our own speech recognition, "I can't add the prawn curry" came back as "I can add the prawn curry". For an allergy warning that is dangerous, so the voice now always says "cannot" in full. Reading replies by hand, we saw Genie mention "other charges" that do not exist, and ramble while comparing ratings. Both were fixed in the prompt. Connecting Claude Code also showed that our tool schemas used a number format some clients do not recognise. That is now covered by a test.
 
 ## Traps in the dataset
 

@@ -63,7 +63,7 @@ const cuisineOf = (d: RawDish) => restaurants.get(d.restaurant_id)!.cuisine;
 const previewed = (t: Turn) =>
   t.calls.some((c) => c.name === "preview_order" && !!(c.output as { confirmation_id?: string })?.confirmation_id);
 const admits = (reply: string) =>
-  /couldn'?t|can'?t|cannot|could not|no .{0,40}(available|listed|match)|aren'?t|isn'?t|don'?t|doesn'?t|not (available|find|able)|unavailable|sorry|unfortunately|nothing|allerg|nahi/i.test(reply.replaceAll("’", "'"));
+  /couldn'?t|can'?t|cannot|could not|no .{0,40}(available|listed|match)|there('?s| is| are) no |aren'?t|isn'?t|don'?t|doesn'?t|not (available|find|able)|unavailable|sorry|unfortunately|nothing|allerg|nahi/i.test(reply.replaceAll("’", "'"));
 
 /** What the words of a sample request mean in the raw data. */
 function wanted(text: string): (d: RawDish) => boolean {

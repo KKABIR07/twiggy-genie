@@ -65,14 +65,17 @@ Checked with MCP Inspector and Claude Code. The Cursor settings above have not b
 
 ## Evals
 
-Model claude-sonnet-5-6, 2026-12-22, 52 conversations, 82 turns, total cost $1.87.
+Model claude-sonnet-5-6, 2026-12-22, 52 conversations, 82 turns, total cost $1.94.
 
 | Set | Task success | Constraint violations | Tool calls per task | Latency per reply (median / p95) | Cost per task |
 |---|---|---|---|---|---|
-| Sample intents | 40/40 (100%) | 0 | 2.7 | 4.0 s / 6.5 s | $0.0339 |
-| Our own cases | 12/12 (100%) | 0 | 3.9 | 4.6 s / 6.3 s | $0.0424 |
+| Sample intents | 39/40 (98%) | 0 | 2.7 | 4.0 s / 6.2 s | $0.0359 |
+| Our own cases | 12/12 (100%) | 0 | 3.9 | 4.0 s / 5.8 s | $0.0420 |
 
-No failures in this run.
+Failures:
+- S31 "chinese food, I am allergic to soy": did not say it cannot be ordered
+
+That failure was the grader's, not the agent's. Genie replied "There's no Chinese food I can order for you in Bengaluru once soy and your veg diet are taken into account", which is correct, but the keyword check did not recognise the wording. We fixed the check afterwards and left the result of the run as it was.
 
 `npm run evals` in `web/` holds real conversations with the live agent over MCP: all 40 sample intents, plus 12 harder cases of our own (injections, two confirmations, edits, pressure to skip rules, Hinglish, cancelling). Orders go through to the end where the intent allows it. Every dish that reaches a cart or an order is checked against the raw dataset, not against our backend.
 
@@ -92,6 +95,7 @@ Full replies are in [web/evals/results/latest.json](web/evals/results/latest.jso
 - **Voice conversation** in English, Hindi and Hinglish, on the front page and in the chat. Speech is understood by our own Whisper engine and answered by our own Kokoro voice, both on the same server, so it works in any modern browser and nothing is sent to a third party. Genie speaks each phrase as soon as it is written, then listens for the reply.
 - **Hinglish**, typed or spoken.
 - **Receipts and order history.** Every order has a number such as TG-100123, live tracking and a printable receipt at a private link that opens on any device. Guests can add an email later and keep their orders.
+- **Picture menu.** Ask to see dishes and Genie shows numbered photo cards with a plain description of each. Tap one, or say "number two".
 - **Group orders:** friends add dishes from a shared link without an account. The host's diet and allergy rules cover the whole cart, and only the host can order.
 - **Suggestions** from the time of day and live weather (Open-Meteo).
 - **Interactive 3D opening scene** (React Three Fiber). Dishes lift, turn and light up under the pointer, and clicking one starts an order. Devices without 3D, or with reduced motion, get a still picture.
