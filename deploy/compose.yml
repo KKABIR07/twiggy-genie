@@ -1,0 +1,44 @@
+# Production. Caddy on the host is the only public entry point.
+name: twiggy-genie
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: twiggy
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?missing}
+      POSTGRES_DB: twiggy
+    volumes: [db-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U twiggy -d twiggy"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 1g
+    logging: *logging
+  api:
+    build: ../backend
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      APP_ENV: PROD
+      PROD_DATABASE_URL: postgres://twiggy:${POSTGRES_PASSWORD}@db:5432/twiggy
+      PROD_API_ADDR: 0.0.0.0:3201
+    ports: ["127.0.0.1:3201:3201"]
+    mem_limit: 512m
+    logging: *logging
+  web:
+    build: ../web
+    restart: unless-stopped
+    depends_on: [api]
+    environment:
+      BACKEND_URL: http://api:3201
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    ports: ["127.0.0.1:3200:3200"]
+    mem_limit: 1g
+    logging: *logging
+volumes:
+  db-data:

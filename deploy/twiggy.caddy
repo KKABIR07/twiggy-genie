@@ -1,0 +1,11 @@
+twiggy.masumkabirbiswas.com {
+	@backend path /mcp /mcp/* /api/eval/* /health
+	handle @backend {
+		reverse_proxy 127.0.0.1:3201
+	}
+	handle {
+		reverse_proxy 127.0.0.1:3200 {
+			flush_interval -1
+		}
+	}
+}
