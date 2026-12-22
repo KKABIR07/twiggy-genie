@@ -4,7 +4,7 @@
 use crate::{
     auth::{hash_secret, random_secret},
     error::AppError,
-    profile::{self, Profile, normalize_allergens},
+    profile::{self, Profile},
     rules::{self, DishFacts, MAX_QUANTITY, SECOND_CONFIRMATION_ABOVE},
 };
 use chrono::{DateTime, Duration, Utc};
@@ -169,6 +169,8 @@ pub struct SearchInput {
     pub min_spice: Option<i32>,
     /// Highest spice level, 0 to 5. Use 1 for "mild" or "light".
     pub max_spice: Option<i32>,
+    /// Stricter diet for this request: veg, jain or eggetarian. Cannot loosen the profile.
+    pub diet: Option<String>,
     /// Extra allergens to avoid for this request, on top of the user's profile.
     pub exclude_allergens: Option<Vec<String>>,
     /// Also list closed restaurants. They still cannot take orders.
@@ -219,7 +221,7 @@ pub async fn search(
 ) -> Result<SearchResults, AppError> {
     let mut conn = pool.acquire().await?;
     let profile = profile::load(&mut conn, user).await?;
-    let extra = normalize_allergens(input.exclude_allergens.as_deref().unwrap_or_default())?;
+    let limits = profile.stricter(input.diet.as_deref(), input.exclude_allergens.as_deref())?;
     let sort_by = input.sort_by.unwrap_or_default();
     let same_city = |c: &str| {
         let c = c.trim();
@@ -279,9 +281,7 @@ pub async fn search(
             if !wanted {
                 continue;
             }
-            if rules::check(&profile, &d.facts()).is_err()
-                || extra.iter().any(|a| rules::has_allergen(&d.facts(), a))
-            {
+            if rules::check(&limits, &d.facts()).is_err() {
                 hidden += 1;
                 continue;
             }
@@ -401,6 +401,12 @@ pub struct AddToCartInput {
     /// Empty the cart first. Needed to switch to another restaurant; ask the user before using it.
     #[serde(default)]
     pub replace_cart: Option<bool>,
+    /// Stricter diet the user stated for this order: veg, jain or eggetarian.
+    #[serde(default)]
+    pub diet: Option<String>,
+    /// Extra allergens the user stated, on top of their profile. The dish is refused if it has one.
+    #[serde(default)]
+    pub exclude_allergens: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -599,7 +605,9 @@ pub async fn add_to_cart(
     } else {
         let place = restaurant(&mut tx, &dish.restaurant_id).await?;
         ensure_serves(&place, &cart.profile)?;
-        ensure_allowed(&cart.profile, &dish)?;
+        let limits =
+            cart.profile.stricter(input.diet.as_deref(), input.exclude_allergens.as_deref())?;
+        ensure_allowed(&limits, &dish)?;
         if replace_cart {
             clear_items(&mut tx, user).await?;
         } else if let Some(current) = cart.place.as_ref().filter(|p| p.id != place.id) {

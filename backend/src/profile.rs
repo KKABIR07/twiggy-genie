@@ -30,6 +30,16 @@ impl Diet {
         }
     }
 
+    /// Each level allows a subset of the one before it.
+    fn strictness(self) -> u8 {
+        match self {
+            Self::Nonveg => 0,
+            Self::Eggetarian => 1,
+            Self::Veg => 2,
+            Self::Jain => 3,
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Veg => "veg",
@@ -106,6 +116,27 @@ pub struct Profile {
     pub budget: i32,
 }
 
+impl Profile {
+    /// The same user with extra limits stated for one request. Can only get stricter.
+    pub fn stricter(
+        &self,
+        diet: Option<&str>,
+        allergens: Option<&[String]>,
+    ) -> Result<Self, AppError> {
+        let mut out = self.clone();
+        if let Some(raw) = diet.filter(|d| !d.trim().is_empty()) {
+            let asked = Diet::parse(raw)?;
+            if asked.strictness() > out.diet.strictness() {
+                out.diet = asked;
+            }
+        }
+        out.allergens.extend(normalize_allergens(allergens.unwrap_or_default())?);
+        out.allergens.sort();
+        out.allergens.dedup();
+        Ok(out)
+    }
+}
+
 pub async fn save(
     conn: &mut PgConnection,
     user_id: Uuid,
@@ -140,7 +171,7 @@ pub async fn save(
     if address.is_some_and(|a| a.chars().count() > 200) {
         return Err(AppError::Invalid("address must be 200 characters or fewer".into()));
     }
-    let address = address.map_or_else(|| format!("City centre, {city}"), str::to_string);
+    let address = address.unwrap_or("City centre");
 
     sqlx::query(
         "INSERT INTO profiles (user_id, diet, allergens, city, address_line, lat, lng, budget)
@@ -154,7 +185,7 @@ pub async fn save(
     .bind(diet.as_str())
     .bind(&allergens)
     .bind(&city)
-    .bind(&address)
+    .bind(address)
     .bind(lat)
     .bind(lng)
     .bind(budget)

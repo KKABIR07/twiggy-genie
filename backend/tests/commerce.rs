@@ -262,3 +262,30 @@ async fn lifecycle_cancel_window_and_isolation(pool: PgPool) {
     assert_eq!(post(&app, &t, &cancel, Value::Null).await.1["status"], "CANCELLED");
     assert_eq!(code(&post(&app, &t, &cancel, Value::Null).await), "CANNOT_CANCEL");
 }
+
+#[sqlx::test]
+async fn limits_stated_for_one_request_only_tighten(pool: PgPool) {
+    let app = app(&pool).await;
+    let t = user(&app, "nonveg", &[], "Bengaluru").await;
+    let try_add = |dish: &str, extra: Value| {
+        let mut body = json!({"dish_id": dish});
+        body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        body
+    };
+    let nuts = try_add("D0003", json!({"exclude_allergens": ["cashews"]}));
+    assert_eq!(code(&post(&app, &t, "/api/cart/items", nuts).await), "ALLERGEN_BLOCKED");
+    let veg = try_add("D0002", json!({"diet": "veg"}));
+    assert_eq!(code(&post(&app, &t, "/api/cart/items", veg).await), "DIET_BLOCKED");
+    assert_eq!(add(&app, &t, "D0002", 1).await.0, 200);
+
+    let strict = user(&app, "jain", &["gluten"], "Bengaluru").await;
+    let loosen = try_add("D0002", json!({"diet": "nonveg", "exclude_allergens": []}));
+    assert_eq!(code(&post(&app, &strict, "/api/cart/items", loosen).await), "DIET_BLOCKED");
+    let search = json!({"diet": "nonveg", "limit": 20});
+    let (_, body) = post(&app, &strict, "/api/search", search).await;
+    for r in body["results"].as_array().unwrap() {
+        for d in r["dishes"].as_array().unwrap() {
+            assert_eq!(d["jain_friendly"], true);
+        }
+    }
+}
