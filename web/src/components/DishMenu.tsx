@@ -27,7 +27,7 @@ export function DishMenu({ cards, genie, active }: { cards: Card[]; genie: Genie
 
   return (
     <section aria-label="Menu" data-testid="dish-menu" className="my-3">
-      <ul className="grid grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] gap-3">
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))]">
         {cards.map((card) => {
           const { dish, place } = card;
           const count = inCart.get(dish.id);
@@ -42,7 +42,7 @@ export function DishMenu({ cards, genie, active }: { cards: Card[]; genie: Genie
                 <p className="mt-1 text-sm">{aboutDish(dish.name)}</p>
                 <p className="mt-1 text-sm text-ink-soft">{HEAT[dish.spice_level]}. {dish.allergens.length ? `Contains ${dish.allergens.join(", ").replaceAll("_", " ")}.` : "No listed allergens."}</p>
                 <p className="mt-1 mb-3 text-sm text-ink-soft">{place}, {dish.eta_minutes} min, ★ {dish.rating}</p>
-                <div className="mt-auto flex items-center justify-between gap-2">
+                <div className="mt-auto flex flex-wrap items-center justify-between gap-2">
                   <b className="text-lg">₹{dish.price}</b>
                   {active && <button className={count ? "btn-quiet px-3" : "btn-main px-4"} disabled={!!adding} onClick={() => void add(card)} aria-label={`Add ${dish.name}, ₹${dish.price}`}>
                     {adding === dish.id ? "Adding…" : count ? `${count} in cart, add` : "Add"}

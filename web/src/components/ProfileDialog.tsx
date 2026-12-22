@@ -6,7 +6,7 @@ import { ProfileFields, readProfile } from "./ProfileFields";
 
 const MCP_URL = "https://twiggy.masumkabirbiswas.com/mcp";
 
-export function ProfileDialog({ profile, onClose, onSaved }: { profile: Profile; onClose: () => void; onSaved: () => void }) {
+export function ProfileDialog({ profile, onClose, onSaved, onSignOut }: { profile: Profile; onClose: () => void; onSaved: () => void; onSignOut: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [message, setMessage] = useState("");
   const [token, setToken] = useState("");
@@ -23,7 +23,7 @@ export function ProfileDialog({ profile, onClose, onSaved }: { profile: Profile;
     <dialog ref={dialog} onClose={onClose} className="m-auto w-[min(36rem,calc(100vw-2rem))] rounded-2xl border border-line bg-surface p-6 text-ink backdrop:bg-black/50">
       <div className="mb-5 flex items-center justify-between">
         <h2 className="font-display text-3xl">Profile</h2>
-        <button className="btn-quiet" onClick={() => dialog.current?.close()}>Close</button>
+        <span className="flex gap-2"><button className="btn-quiet sm:hidden" onClick={onSignOut}>Sign out</button><button className="btn-quiet" onClick={() => dialog.current?.close()}>Close</button></span>
       </div>
       <form className="grid gap-5" onSubmit={async (e) => {
         e.preventDefault();

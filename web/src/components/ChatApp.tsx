@@ -49,6 +49,12 @@ export default function ChatApp() {
     await post(path, body);
     setChanging(false);
   };
+  const signOut = async () => {
+    if (profile?.guest && order && !confirm("You are a guest. After signing out you can only reach your orders through their receipt links. Sign out?")) return;
+    await fetch("/api/auth/logout", { method: "POST" });
+    genie.forget();
+    router.replace("/");
+  };
   const hasCart = !!cart?.items.length;
   const side = (
     <>
@@ -64,13 +70,13 @@ export default function ChatApp() {
 
   return (
     <div className="mx-auto grid h-dvh max-w-7xl grid-rows-[auto_auto_1fr] lg:grid-cols-[1fr_22rem] lg:grid-rows-[auto_1fr]">
-      <header className="flex items-center gap-2 px-4 py-3 lg:col-span-2">
+      <header className="flex items-center gap-1 px-4 py-3 whitespace-nowrap sm:gap-2 lg:col-span-2">
         <Link href="/" className="flex items-center gap-2 font-display text-xl"><LampArt className="w-10 text-action" /> <span className="max-sm:sr-only">Twiggy Genie</span></Link>
         <span className="flex-1" />
-        {messages.length > 0 && <button className="btn text-sm" disabled={busy} onClick={genie.clear}>New chat</button>}
-        {profile && <button className="btn-quiet text-sm" onClick={() => setEditing(true)}>{DIET[profile.diet]}, {profile.city}</button>}
-        <Link href="/orders" className="btn text-sm">Orders</Link>
-        <button className="btn text-sm max-sm:hidden" onClick={async () => { if (profile?.guest && order && !confirm("You are a guest. After signing out you can only reach your orders through their receipt links. Sign out?")) return; await fetch("/api/auth/logout", { method: "POST" }); genie.forget(); router.replace("/"); }}>Sign out</button>
+        {messages.length > 0 && <button className="btn text-sm max-sm:px-2" disabled={busy} onClick={genie.clear}>New chat</button>}
+        {profile && <button className="btn-quiet text-sm max-sm:px-3" onClick={() => setEditing(true)}>{DIET[profile.diet]}, {profile.city}</button>}
+        <Link href="/orders" className="btn text-sm max-sm:px-2">Orders</Link>
+        <button className="btn text-sm max-sm:hidden" onClick={() => void signOut()}>Sign out</button>
       </header>
 
       <details className="mx-4 rounded-2xl bg-surface p-3 lg:hidden">
@@ -105,7 +111,7 @@ export default function ChatApp() {
         <Composer genie={genie} input={input} />
       </main>
       <aside className="m-4 mt-0 hidden overflow-y-auto rounded-2xl bg-surface p-6 lg:block">{side}</aside>
-      {editing && profile && <ProfileDialog profile={profile} onClose={() => setEditing(false)} onSaved={() => void refresh()} />}
+      {editing && profile && <ProfileDialog profile={profile} onClose={() => setEditing(false)} onSaved={() => void refresh()} onSignOut={() => void signOut()} />}
     </div>
   );
 }

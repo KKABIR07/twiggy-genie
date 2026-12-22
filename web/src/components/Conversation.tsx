@@ -49,7 +49,13 @@ export function Conversation({ genie, onChange, empty, className = "" }: { genie
   const { messages, busy, status, error, order, send } = genie;
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    box.current?.scrollTo({ top: box.current.scrollHeight });
+    const view = box.current;
+    if (!view) return;
+    // A picture menu is taller than the screen, so show it from its start, not its end.
+    const latest = view.querySelector<HTMLElement>("[data-latest]");
+    const menu = latest?.querySelector("[data-testid=dish-menu]");
+    if (menu && latest) view.scrollTop += latest.getBoundingClientRect().top - view.getBoundingClientRect().top;
+    else view.scrollTop = view.scrollHeight;
   }, [messages, status]);
   const lastId = messages.at(-1)?.id;
 
@@ -62,7 +68,7 @@ export function Conversation({ genie, onChange, empty, className = "" }: { genie
             {m.parts.map((p) => (p.type === "text" ? p.text : "")).join("")}
           </p>
         ) : (
-          <div key={m.id} className="grid min-w-0 gap-1">
+          <div key={m.id} data-latest={m.id === lastId || undefined} className="grid min-w-0 gap-1">
             {m.parts.map((part, i) => {
               if (part.type === "text") return part.text && <p key={i} className="max-w-2xl text-lg whitespace-pre-wrap">{part.text.replaceAll("**", "")}</p>;
               if (part.type !== "dynamic-tool") return null;

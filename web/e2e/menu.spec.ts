@@ -7,6 +7,7 @@ test("browsing shows a picture menu that can be ordered by number or tap", { tag
   await page.getByRole("button", { name: "Show me spicy dishes" }).click();
   const menu = page.getByTestId("dish-menu");
   await expect(menu.getByRole("listitem").nth(3)).toBeVisible({ timeout: 40_000 });
+  await expect(menu.getByLabel("Number 1", { exact: true })).toBeInViewport();
   const cart = async () => (await (await page.request.get("/api/twiggy/cart")).json()).items as { name: string }[];
   expect(await cart()).toEqual([]);
   expect(await menu.locator("img").evaluateAll((imgs) => imgs.every((i) => (i as HTMLImageElement).naturalWidth > 0))).toBe(true);
