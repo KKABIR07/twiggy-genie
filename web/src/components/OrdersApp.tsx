@@ -1,0 +1,68 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import type { Order, Profile } from "@/lib/types";
+import { DishPhoto } from "./DishPhoto";
+import { KeepOrders } from "./KeepOrders";
+import { LampArt } from "./LampArt";
+import { stageLabel } from "./OrderCards";
+
+const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+
+/** Every order of this visitor, guest or not, with its number and receipt. */
+export default function OrdersApp() {
+  const router = useRouter();
+  const [data, setData] = useState<{ profile: Profile; orders: Order[] } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      const [profile, orders] = await Promise.all([fetch("/api/twiggy/profile"), fetch("/api/twiggy/orders")]);
+      if (profile.status === 401) return router.replace("/start?next=/orders");
+      if (!profile.ok || !orders.ok) return setFailed(true);
+      setData({ profile: await profile.json(), orders: await orders.json() });
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }, [router]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- state arrives after the fetch
+    void load();
+    const timer = setInterval(() => { if (!document.hidden) void load(); }, 10_000);
+    return () => clearInterval(timer);
+  }, [load]);
+
+  return (
+    <div className="mx-auto max-w-4xl px-4 pb-16">
+      <header className="flex items-center justify-between py-4">
+        <Link href="/" className="flex items-center gap-3 font-display text-xl"><LampArt className="w-10 text-action" /> Twiggy Genie</Link>
+        <Link href="/chat" className="btn-quiet">Order something</Link>
+      </header>
+      <main className="grid gap-6">
+        <h1 className="mt-6 font-display text-4xl sm:text-5xl">Your orders</h1>
+        {failed && <p role="alert">Can&apos;t load your orders right now. Trying again.</p>}
+        {data?.profile.guest && data.orders.length > 0 && <KeepOrders onKept={() => void load()} />}
+        {data?.orders.length === 0 && <p className="text-lg text-ink-soft">No orders yet. Ask Genie for something and it will show up here.</p>}
+        <ul className="grid gap-4">
+          {data?.orders.map((o) => (
+            <li key={o.order_id} className="flex flex-wrap items-center gap-4 rounded-2xl bg-surface p-4">
+              <DishPhoto name={o.items[0]?.name ?? ""} className="size-20 rounded-xl" />
+              <div className="min-w-48 flex-1">
+                <p className="font-display text-xl">{o.restaurant_name}</p>
+                <p>{o.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")}</p>
+                <p className="mt-1 text-sm text-ink-soft">{o.order_number}, {when(o.placed_at)}</p>
+              </div>
+              <div className="text-right">
+                <p className="text-lg font-bold">₹{o.total.toLocaleString("en-IN")}</p>
+                <p className={`text-sm ${o.status === "CANCELLED" ? "text-nonveg" : "text-veg"}`}>{stageLabel(o.status)}</p>
+              </div>
+              <Link href={`/order/${o.order_id}`} className="btn-quiet">{o.status === "DELIVERED" || o.status === "CANCELLED" ? "Receipt" : "Track"}</Link>
+            </li>
+          ))}
+        </ul>
+      </main>
+    </div>
+  );
+}

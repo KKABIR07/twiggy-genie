@@ -91,3 +91,16 @@
   }
   .tilt, .tilt:hover img { transform: none; }
 }
+@media print {
+  :root {
+    --field: #fff;
+    --surface: #fff;
+    --line: #bbb;
+    --ink: #111;
+    --ink-soft: #444;
+    --veg: #111;
+    color-scheme: light;
+  }
+  .no-print { display: none !important; }
+  .receipt { padding: 0 !important; }
+}

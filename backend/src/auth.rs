@@ -160,6 +160,21 @@ pub struct TokenResponse {
     token: String,
 }
 
+/// Returns the normalised email when both parts are acceptable.
+fn check_credentials(email: &str, password: &str) -> Result<String, AppError> {
+    let email = email.trim().to_lowercase();
+    let valid_email = email.len() <= 254
+        && !email.contains(char::is_whitespace)
+        && email.split_once('@').is_some_and(|(name, host)| !name.is_empty() && host.contains('.'));
+    if !valid_email {
+        return Err(AppError::Invalid("enter a valid email address".into()));
+    }
+    if !(8..=128).contains(&password.chars().count()) {
+        return Err(AppError::Invalid("password must be 8 to 128 characters".into()));
+    }
+    Ok(email)
+}
+
 #[derive(Deserialize)]
 pub struct Signup {
     email: String,
@@ -174,16 +189,7 @@ pub async fn signup(
     Body(input): Body<Signup>,
 ) -> Result<(StatusCode, Json<TokenResponse>), AppError> {
     state.limiter.check(format!("signup:{}", client_ip(&headers)), 20)?;
-    let email = input.email.trim().to_lowercase();
-    let valid_email = email.len() <= 254
-        && !email.contains(char::is_whitespace)
-        && email.split_once('@').is_some_and(|(name, host)| !name.is_empty() && host.contains('.'));
-    if !valid_email {
-        return Err(AppError::Invalid("enter a valid email address".into()));
-    }
-    if !(8..=128).contains(&input.password.chars().count()) {
-        return Err(AppError::Invalid("password must be 8 to 128 characters".into()));
-    }
+    let email = check_credentials(&input.email, &input.password)?;
     let password_hash = blocking(move || hash_password(&input.password)).await??;
 
     let user_id = Uuid::new_v4();
@@ -242,6 +248,40 @@ pub async fn login(
     Ok(Json(TokenResponse { token }))
 }
 
+/// Turns a guest into an account, keeping the cart, profile and orders.
+pub async fn claim(
+    State(state): State<AppState>,
+    user: AuthUser,
+    headers: HeaderMap,
+    Body(input): Body<Login>,
+) -> Result<Json<TokenResponse>, AppError> {
+    state.limiter.check(format!("signup:{}", client_ip(&headers)), 20)?;
+    let email = check_credentials(&input.email, &input.password)?;
+    let password_hash = blocking(move || hash_password(&input.password)).await??;
+    let mut tx = state.pool.begin().await?;
+    let changed = sqlx::query(
+        "UPDATE users SET email = $2, password_hash = $3, is_test = false
+         WHERE id = $1 AND email IS NULL AND NOT EXISTS (SELECT 1 FROM users WHERE email = $2)",
+    )
+    .bind(user.id)
+    .bind(&email)
+    .bind(&password_hash)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| match e.as_database_error() {
+        Some(db) if db.is_unique_violation() => AppError::EmailTaken,
+        _ => e.into(),
+    })?;
+    if changed.rows_affected() == 0 {
+        return Err(AppError::EmailTaken);
+    }
+    // The guest token stops working; the new session replaces it.
+    sqlx::query("DELETE FROM tokens WHERE user_id = $1").bind(user.id).execute(&mut *tx).await?;
+    let token = issue_token(&mut tx, user.id, TokenKind::Session, SESSION_DAYS).await?;
+    tx.commit().await?;
+    Ok(Json(TokenResponse { token }))
+}
+
 pub async fn logout(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -266,7 +306,9 @@ pub async fn put_profile(
     user: AuthUser,
     Body(input): Body<ProfileInput>,
 ) -> Result<Json<Profile>, AppError> {
-    let user = user.require_session()?;
+    // A guest has only one kind of token and no account to protect, so guests may edit too.
+    let current = profile::load(&mut *state.pool.acquire().await?, user.id).await?;
+    let user = if current.guest { user } else { user.require_session()? };
     let mut tx = state.pool.begin().await?;
     profile::save(&mut tx, user.id, &input).await?;
     tx.commit().await?;

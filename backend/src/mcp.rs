@@ -61,13 +61,14 @@ struct PlaceInput {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 struct TrackInput {
-    /// Leave out to track the latest order.
+    /// Order id or number such as TG-100123. Leave out to track the latest order.
     #[serde(default)]
     order_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 struct CancelInput {
+    /// Order id or number such as TG-100123.
     order_id: String,
 }
 

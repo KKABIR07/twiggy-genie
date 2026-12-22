@@ -69,7 +69,8 @@ export default function ChatApp() {
         <span className="flex-1" />
         {messages.length > 0 && <button className="btn text-sm" disabled={busy} onClick={genie.clear}>New chat</button>}
         {profile && <button className="btn-quiet text-sm" onClick={() => setEditing(true)}>{DIET[profile.diet]}, {profile.city}</button>}
-        <button className="btn text-sm" onClick={async () => { await fetch("/api/auth/logout", { method: "POST" }); genie.forget(); router.replace("/"); }}>Sign out</button>
+        <Link href="/orders" className="btn text-sm">Orders</Link>
+        <button className="btn text-sm max-sm:hidden" onClick={async () => { if (profile?.guest && order && !confirm("You are a guest. After signing out you can only reach your orders through their receipt links. Sign out?")) return; await fetch("/api/auth/logout", { method: "POST" }); genie.forget(); router.replace("/"); }}>Sign out</button>
       </header>
 
       <details className="mx-4 rounded-2xl bg-surface p-3 lg:hidden">

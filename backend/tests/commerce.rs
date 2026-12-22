@@ -332,3 +332,49 @@ async fn friends_can_add_but_nothing_else(pool: PgPool) {
     sqlx::query("UPDATE group_links SET expires_at = now()").execute(&pool).await.unwrap();
     assert_eq!(call(&app, "GET", &path, None, Value::Null).await.0, 404);
 }
+
+#[sqlx::test]
+async fn receipts_numbers_and_keeping_a_guest_account(pool: PgPool) {
+    let app = app(&pool).await;
+    let guest = user(&app, "nonveg", &[], "Bengaluru").await;
+    let stranger = user(&app, "nonveg", &[], "Bengaluru").await;
+    add(&app, &guest, "D0001", 2).await;
+    let id = preview(&app, &guest).await;
+    let order = place(&app, &guest, &id).await.1["order"].clone();
+    let number = order["order_number"].as_str().unwrap();
+    assert_eq!(number, "TG-100001");
+
+    // The number works for the owner only; the private link works without signing in.
+    let by_number = format!("/api/orders/{number}");
+    assert_eq!(call(&app, "GET", &by_number, Some(&guest), Value::Null).await.0, 200);
+    assert_eq!(call(&app, "GET", &by_number, Some(&stranger), Value::Null).await.0, 404);
+    let link = format!("/api/receipts/{}", order["order_id"].as_str().unwrap());
+    let (status, receipt) = call(&app, "GET", &link, None, Value::Null).await;
+    assert_eq!((status, &receipt["total"]), (200, &json!(686)));
+    assert!(!receipt.to_string().contains("City centre"), "the link must not show the address");
+    for wrong in [number, "100001", "x"] {
+        let path = format!("/api/receipts/{wrong}");
+        assert_eq!(call(&app, "GET", &path, None, Value::Null).await.0, 404);
+    }
+
+    // Becoming an account keeps the orders and ends the guest token.
+    let (_, profile) = call(&app, "GET", "/api/profile", Some(&guest), Value::Null).await;
+    assert_eq!(profile["guest"], true);
+    let weak = json!({"email": "g@x.com", "password": "short"});
+    assert_eq!(post(&app, &guest, "/api/auth/claim", weak).await.0, 400);
+    let account = json!({"email": "g@x.com", "password": "correct horse"});
+    let (status, body) = post(&app, &guest, "/api/auth/claim", account.clone()).await;
+    assert_eq!(status, 200, "{body}");
+    let session = body["token"].as_str().unwrap();
+    assert_eq!(call(&app, "GET", "/api/orders", Some(&guest), Value::Null).await.0, 401);
+    let (_, orders) = call(&app, "GET", "/api/orders", Some(session), Value::Null).await;
+    assert_eq!(orders[0]["order_number"], number);
+    assert_eq!(call(&app, "POST", "/api/auth/login", None, account.clone()).await.0, 200);
+    assert_eq!(
+        code(&post(&app, &stranger, "/api/auth/claim", account.clone()).await),
+        "EMAIL_TAKEN"
+    );
+    // An account cannot be claimed again.
+    let other = json!({"email": "h@x.com", "password": "correct horse"});
+    assert_eq!(code(&post(&app, session, "/api/auth/claim", other).await), "EMAIL_TAKEN");
+}

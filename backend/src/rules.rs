@@ -87,6 +87,7 @@ mod tests {
             lat: 0.0,
             lng: 0.0,
             budget: 500,
+            guest: false,
         }
     }
 

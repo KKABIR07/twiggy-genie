@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { DishPhoto } from "./DishPhoto";
 import type { Cart, Order, OrderStatus, Preview } from "@/lib/types";
 
@@ -60,45 +61,58 @@ export function CartPanel({ cart, busy, setQuantity }: { cart: Cart | null; busy
   );
 }
 
+export const stageLabel = (status: OrderStatus) => STAGES.find(([s]) => s === status)?.[1] ?? "Cancelled";
+const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+
 /** Short status for the chat. It updates by itself as the server pushes changes. */
 export function LiveStatus({ order }: { order: Order }) {
-  const label = STAGES.find(([s]) => s === order.status)?.[1] ?? "Cancelled";
   const at = order.history.at(-1)?.at;
+  const over = order.status === "DELIVERED" || order.status === "CANCELLED";
   return (
-    <p role="status" data-testid="live-status" className="my-2 flex max-w-md items-center gap-3 rounded-xl border border-veg/60 bg-surface p-4">
-      <span aria-hidden className="size-4 shrink-0 rounded-full bg-veg ring-4 ring-veg/25" />
-      <span className="flex-1"><b className="block text-lg">{label}</b>{order.restaurant_name}, {rupees(order.total)}</span>
-      {at && <span className="text-sm">{new Date(at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}</span>}
-    </p>
+    <div role="status" data-testid="live-status" className="my-2 max-w-md rounded-xl border border-veg/60 bg-surface p-4">
+      <div className="flex items-center gap-3">
+        <span aria-hidden className="size-4 shrink-0 rounded-full bg-veg ring-4 ring-veg/25" />
+        <span className="flex-1"><b className="block text-lg">{stageLabel(order.status)}</b>{order.restaurant_name}, {rupees(order.total)}</span>
+        {at && <span className="text-sm">{clock(at)}</span>}
+      </div>
+      <div className="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3">
+        <span>Order <b className="tracking-wide">{order.order_number}</b></span>
+        <Link href={`/order/${order.order_id}`} className="text-action underline underline-offset-4">{over ? "View receipt" : "Track and receipt"}</Link>
+      </div>
+    </div>
+  );
+}
+
+export function Timeline({ status, history }: Pick<Order, "status" | "history">) {
+  const at = new Map(history.map((h) => [h.status, h.at]));
+  if (status === "CANCELLED") return <p className="text-lg font-bold">Cancelled at {clock(at.get("CANCELLED") ?? history[0].at)}</p>;
+  return (
+    <ol>
+      {STAGES.map(([stage, label], i) => {
+        const done = at.get(stage);
+        return (
+          <li key={stage} className={`relative flex gap-3 pb-4 last:pb-0 ${done ? "" : "text-ink-soft"}`}>
+            {i < STAGES.length - 1 && <span aria-hidden className={`absolute top-4 left-[7px] h-full w-0.5 ${at.has(STAGES[i + 1][0]) ? "bg-veg" : "bg-line"}`} />}
+            <span aria-hidden className={`relative mt-1 size-4 shrink-0 rounded-full border-2 ${done ? "border-veg bg-veg" : "border-line bg-surface"} ${status === stage && stage !== "DELIVERED" ? "ring-4 ring-veg/25" : ""}`} />
+            <span className={`flex-1 ${status === stage ? "font-bold" : ""}`}>{label}</span>
+            {done && <span className="text-sm">{clock(done)}</span>}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
 export function Tracker({ order, onCancel }: { order: Order; onCancel?: () => void }) {
-  const reached = new Set(order.history.map((h) => h.status));
-  const time = (s: OrderStatus) => {
-    const at = order.history.find((h) => h.status === s)?.at;
-    return at && new Date(at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
-  };
   return (
     <section aria-label="Order tracking" aria-live="polite" data-testid="tracker">
-      <p className="font-semibold">{order.restaurant_name}</p>
-      <p className="text-ink-soft">{order.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")} for {rupees(order.total)}</p>
-      {order.status === "CANCELLED" ? <p className="mt-3 text-lg font-bold">Cancelled at {time("CANCELLED")}</p> : (
-        <ol className="mt-3">
-          {STAGES.map(([status, label], i) => {
-            const done = reached.has(status);
-            return (
-              <li key={status} className={`relative flex gap-3 pb-4 last:pb-0 ${done ? "" : "text-ink-soft"}`}>
-                {i < STAGES.length - 1 && <span aria-hidden className={`absolute top-4 left-[7px] h-full w-0.5 ${reached.has(STAGES[i + 1][0]) ? "bg-veg" : "bg-line"}`} />}
-                <span aria-hidden className={`relative mt-1 size-4 shrink-0 rounded-full border-2 ${done ? "border-veg bg-veg" : "border-line bg-surface"} ${order.status === status && status !== "DELIVERED" ? "ring-4 ring-veg/25" : ""}`} />
-                <span className={`flex-1 ${order.status === status ? "font-bold" : ""}`}>{label}</span>
-                <span className="text-sm">{time(status)}</span>
-              </li>
-            );
-          })}
-        </ol>
-      )}
-      {order.can_cancel && onCancel && <button onClick={onCancel} className="btn-quiet mt-3">Cancel order</button>}
+      <p className="flex justify-between gap-3"><span className="font-semibold">{order.restaurant_name}</span><b className="tracking-wide">{order.order_number}</b></p>
+      <p className="mb-3 text-ink-soft">{order.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")} for {rupees(order.total)}</p>
+      <Timeline status={order.status} history={order.history} />
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Link href={`/order/${order.order_id}`} className="btn-quiet">Receipt</Link>
+        {order.can_cancel && onCancel && <button onClick={onCancel} className="btn-quiet">Cancel order</button>}
+      </div>
     </section>
   );
 }

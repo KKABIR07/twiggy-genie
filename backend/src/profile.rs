@@ -114,6 +114,8 @@ pub struct Profile {
     #[serde(skip)]
     pub lng: f64,
     pub budget: i32,
+    /// No email yet: the visitor can keep their orders by adding one.
+    pub guest: bool,
 }
 
 impl Profile {
@@ -199,16 +201,18 @@ pub async fn save(
     Ok(())
 }
 
-type ProfileRow = (String, Vec<String>, String, String, f64, f64, i32);
+type ProfileRow = (String, Vec<String>, String, String, f64, f64, i32, bool);
 
 pub async fn load(conn: &mut PgConnection, user_id: Uuid) -> Result<Profile, AppError> {
-    let (diet, allergens, city, address_line, lat, lng, budget): ProfileRow = sqlx::query_as(
-        "SELECT diet, allergens, city, address_line, lat, lng, budget
-         FROM profiles WHERE user_id = $1",
-    )
-    .bind(user_id)
-    .fetch_one(conn)
-    .await?;
+    let (diet, allergens, city, address_line, lat, lng, budget, guest): ProfileRow =
+        sqlx::query_as(
+            "SELECT p.diet, p.allergens, p.city, p.address_line, p.lat, p.lng, p.budget,
+                u.email IS NULL
+         FROM profiles p JOIN users u ON u.id = p.user_id WHERE p.user_id = $1",
+        )
+        .bind(user_id)
+        .fetch_one(conn)
+        .await?;
     let unverified_allergens =
         allergens.iter().filter(|a| !KNOWN_ALLERGENS.contains(&a.as_str())).cloned().collect();
     Ok(Profile {
@@ -220,6 +224,7 @@ pub async fn load(conn: &mut PgConnection, user_id: Uuid) -> Result<Profile, App
         lat,
         lng,
         budget,
+        guest,
     })
 }
 

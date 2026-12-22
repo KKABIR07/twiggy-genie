@@ -91,6 +91,7 @@ Full replies are in [web/evals/results/latest.json](web/evals/results/latest.jso
 - **"My usual"** from past orders.
 - **Voice conversation** in English, Hindi and Hinglish, on the front page and in the chat. Speech is understood by our own Whisper engine and answered by our own Kokoro voice, both on the same server, so it works in any modern browser and nothing is sent to a third party. Genie speaks each phrase as soon as it is written, then listens for the reply.
 - **Hinglish**, typed or spoken.
+- **Receipts and order history.** Every order has a number such as TG-100123, live tracking and a printable receipt at a private link that opens on any device. Guests can add an email later and keep their orders.
 - **Group orders:** friends add dishes from a shared link without an account. The host's diet and allergy rules cover the whole cart, and only the host can order.
 - **Suggestions** from the time of day and live weather (Open-Meteo).
 - **Interactive 3D opening scene** (React Three Fiber). Dishes lift, turn and light up under the pointer, and clicking one starts an order. Devices without 3D, or with reduced motion, get a still picture.

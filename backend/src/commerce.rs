@@ -848,7 +848,7 @@ pub async fn place_order(
     tx.commit().await?;
     Ok(PlaceResult {
         status: PlaceStatus::Placed,
-        message: format!("Order placed with {}.", order.restaurant_name),
+        message: format!("Order {} placed with {}.", order.order_number, order.restaurant_name),
         order: Some(order),
         confirmation_id: None,
     })
@@ -895,6 +895,8 @@ pub struct OrderItem {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct Order {
     pub order_id: String,
+    /// Short number to tell the user, such as TG-100123.
+    pub order_number: String,
     pub status: OrderStatus,
     pub restaurant_id: String,
     pub restaurant_name: String,
@@ -931,6 +933,7 @@ fn history(
 #[derive(FromRow)]
 struct OrderRow {
     id: Uuid,
+    number: i64,
     restaurant_id: String,
     restaurant_name: String,
     total: i32,
@@ -953,6 +956,7 @@ async fn hydrate(conn: &mut PgConnection, row: OrderRow) -> Result<Order, AppErr
     let status = history.last().map_or(OrderStatus::Placed, |e| e.status);
     Ok(Order {
         order_id: row.id.to_string(),
+        order_number: format!("TG-{}", row.number),
         status,
         restaurant_id: row.restaurant_id,
         restaurant_name: row.restaurant_name,
@@ -994,8 +998,62 @@ async fn load_order(
     hydrate(conn, row).await
 }
 
-fn parse_order_id(raw: &str) -> Result<Uuid, AppError> {
-    raw.trim().parse().map_err(|_| AppError::NotFound("You have no such order.".into()))
+/// Accepts the order id or the short number, with or without "TG-". Only finds the user's own.
+async fn find_order(conn: &mut PgConnection, user: Uuid, raw: &str) -> Result<Uuid, AppError> {
+    let missing = || AppError::NotFound("You have no such order.".into());
+    let raw = raw.trim();
+    if let Ok(id) = raw.parse() {
+        return Ok(id);
+    }
+    let digits = raw.trim_start_matches(|c: char| !c.is_ascii_digit());
+    let number: i64 = digits.parse().map_err(|_| missing())?;
+    sqlx::query_scalar("SELECT id FROM orders WHERE number = $1 AND user_id = $2")
+        .bind(number)
+        .bind(user)
+        .fetch_optional(conn)
+        .await?
+        .ok_or_else(missing)
+}
+
+/// What anyone holding the private receipt link may see. No address and no user details.
+#[derive(Debug, Serialize)]
+pub struct Receipt {
+    order_number: String,
+    status: OrderStatus,
+    restaurant_name: String,
+    city: String,
+    items: Vec<OrderItem>,
+    total: i32,
+    eta_minutes: i32,
+    placed_at: DateTime<Utc>,
+    history: Vec<StatusEvent>,
+}
+
+/// The order id is a random 122-bit value known only to the buyer, so it works as the link's secret.
+pub async fn receipt(pool: &PgPool, order_id: &str) -> Result<Receipt, AppError> {
+    let missing = || AppError::NotFound("There is no receipt at this link.".into());
+    let id: Uuid = order_id.trim().parse().map_err(|_| missing())?;
+    let mut conn = pool.acquire().await?;
+    let row: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT o.user_id, r.city FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
+         WHERE o.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let (owner, city) = row.ok_or_else(missing)?;
+    let order = load_order(&mut conn, owner, Some(id)).await?;
+    Ok(Receipt {
+        order_number: order.order_number,
+        status: order.status,
+        restaurant_name: order.restaurant_name,
+        city,
+        items: order.items,
+        total: order.total,
+        eta_minutes: order.eta_minutes,
+        placed_at: order.placed_at,
+        history: order.history,
+    })
 }
 
 pub async fn track_order(
@@ -1003,8 +1061,12 @@ pub async fn track_order(
     user: Uuid,
     order_id: Option<&str>,
 ) -> Result<Order, AppError> {
-    let id = order_id.map(parse_order_id).transpose()?;
-    load_order(&mut *pool.acquire().await?, user, id).await
+    let mut conn = pool.acquire().await?;
+    let id = match order_id {
+        Some(raw) => Some(find_order(&mut conn, user, raw).await?),
+        None => None,
+    };
+    load_order(&mut conn, user, id).await
 }
 
 pub async fn list_orders(pool: &PgPool, user: Uuid) -> Result<Vec<Order>, AppError> {
@@ -1025,8 +1087,8 @@ pub async fn list_orders(pool: &PgPool, user: Uuid) -> Result<Vec<Order>, AppErr
 }
 
 pub async fn cancel_order(pool: &PgPool, user: Uuid, order_id: &str) -> Result<Order, AppError> {
-    let id = parse_order_id(order_id)?;
     let mut tx = pool.begin().await?;
+    let id = find_order(&mut tx, user, order_id).await?;
     let changed = sqlx::query(
         "UPDATE orders SET cancelled_at = now()
          WHERE id = $1 AND user_id = $2 AND cancelled_at IS NULL

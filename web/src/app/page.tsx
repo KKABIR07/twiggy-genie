@@ -20,7 +20,7 @@ export default function Home() {
         <div className="absolute inset-0 -z-10 bg-linear-to-b from-field-deep/60 via-transparent to-field" />
         <header className="mx-auto flex h-20 max-w-[90rem] items-center justify-between px-5 sm:px-8">
           <Link href="/" className="flex items-center gap-3 font-display text-xl sm:text-2xl"><LampArt className="w-11 text-action" /> Twiggy Genie</Link>
-          <Link href="/start" className="btn-quiet">Sign in</Link>
+          <nav className="flex items-center gap-1"><Link href="/orders" className="btn max-sm:px-3">Your orders</Link><Link href="/start" className="btn-quiet max-sm:px-3">Sign in</Link></nav>
         </header>
         <main><Hero /></main>
       </div>

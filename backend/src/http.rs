@@ -32,6 +32,8 @@ pub fn router(pool: PgPool) -> Router {
         .route("/api/auth/signup", post(auth::signup))
         .route("/api/auth/login", post(auth::login))
         .route("/api/auth/logout", post(auth::logout))
+        .route("/api/auth/claim", post(auth::claim))
+        .route("/api/receipts/{id}", get(receipt))
         .route("/api/profile", get(auth::get_profile).put(auth::put_profile))
         .route("/api/mcp-token", post(auth::create_mcp_token))
         .route("/api/eval/token", post(auth::eval_token))
@@ -117,6 +119,10 @@ async fn order(
     Path(id): Path<String>,
 ) -> Reply<commerce::Order> {
     commerce::track_order(&s.pool, user.id, Some(&id)).await.map(Json)
+}
+
+async fn receipt(State(s): State<AppState>, Path(id): Path<String>) -> Reply<commerce::Receipt> {
+    commerce::receipt(&s.pool, &id).await.map(Json)
 }
 
 async fn cancel(

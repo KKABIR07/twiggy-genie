@@ -27,7 +27,8 @@ export function takePhrases(text: string, from: number, finished: boolean): { ph
 /** Writes symbols the way they are said. */
 export function speakable(text: string): string {
   const rupees = /[\u0900-\u097F]/.test(text) ? "रुपये" : "rupees";
-  const said = text.replace(/₹\s?([\d,]+)/g, (_, n: string) => `${n.replaceAll(",", "")} ${rupees}`)
+  // Order numbers are read digit by digit.
+  const said = text.replace(/\bTG-(\d+)/g, (_, n: string) => `T G ${[...n].join(" ")}`).replace(/₹\s?([\d,]+)/g, (_, n: string) => `${n.replaceAll(",", "")} ${rupees}`)
     .replace(/[*_#`]/g, "").replace(/\p{Extended_Pictographic}|\uFE0F|\u200D/gu, "").replace(/\s+/g, " ").trim();
   return /[\p{L}\p{N}]/u.test(said) ? said : "";
 }

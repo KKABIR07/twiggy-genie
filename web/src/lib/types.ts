@@ -24,7 +24,7 @@ export type Preview = {
 export type OrderStatus =
   | "PLACED" | "ACCEPTED" | "PREPARING" | "OUT_FOR_DELIVERY" | "DELIVERED" | "CANCELLED";
 export type Order = {
-  order_id: string; status: OrderStatus; restaurant_id: string; restaurant_name: string;
+  order_id: string; order_number: string; status: OrderStatus; restaurant_id: string; restaurant_name: string;
   items: { dish_id: string; name: string; quantity: number; unit_price: number }[];
   total: number; deliver_to: string; eta_minutes: number; placed_at: string; can_cancel: boolean;
   history: { status: OrderStatus; at: string }[];
@@ -32,6 +32,8 @@ export type Order = {
 export type Profile = {
   diet: "veg" | "jain" | "eggetarian" | "nonveg"; allergens: string[];
   unverified_allergens: string[]; city: string; address_line: string; budget: number;
+  /** No email yet. */
+  guest: boolean;
 };
 export type ToolError = { error: { code: string; message: string } };
 export type Menu = { restaurant: Restaurant; dishes: Dish[] };
