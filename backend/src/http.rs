@@ -2,11 +2,13 @@ use crate::{
     auth::{self, AuthUser, RateLimiter},
     commerce::{self, AddToCartInput, SearchInput},
     error::{AppError, Body},
+    mcp,
 };
 use axum::{
     Json, Router,
     extract::{Path, State},
     http::StatusCode,
+    middleware,
     routing::{get, post},
 };
 use serde::Deserialize;
@@ -22,6 +24,9 @@ pub struct AppState {
 
 pub fn router(pool: PgPool) -> Router {
     let state = AppState { pool, limiter: Arc::default() };
+    let mcp = Router::new()
+        .nest_service("/mcp", mcp::service(state.pool.clone()))
+        .layer(middleware::from_fn_with_state(state.clone(), mcp::require_token));
     Router::new()
         .route("/health", get(health))
         .route("/api/auth/signup", post(auth::signup))
@@ -39,6 +44,7 @@ pub fn router(pool: PgPool) -> Router {
         .route("/api/orders/{id}", get(order))
         .route("/api/orders/{id}/cancel", post(cancel))
         .with_state(state)
+        .merge(mcp)
 }
 
 async fn health(State(state): State<AppState>) -> (StatusCode, Json<Value>) {

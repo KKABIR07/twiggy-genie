@@ -138,6 +138,7 @@ pub struct Dish {
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(inline)]
 pub enum SortBy {
     #[default]
     Rating,
@@ -150,25 +151,30 @@ pub enum SortBy {
 pub struct SearchInput {
     /// Dish or restaurant name, such as "paneer biryani". Leave out for general browsing.
     pub query: Option<String>,
+    /// Leave out: only the city in the user's profile can be searched.
+    pub city: Option<String>,
     /// One of: South Indian, North Indian, Chinese, Biryani, Street Food, Healthy, Desserts, Seafood.
     pub cuisine: Option<String>,
     /// Only vegetarian dishes. The user's own diet is always applied as well.
-    pub veg_only: bool,
+    #[serde(alias = "veg")]
+    pub veg_only: Option<bool>,
     /// Highest price of one dish, in rupees.
     pub max_price: Option<i32>,
     /// Lowest restaurant rating, 0 to 5.
     pub min_rating: Option<f64>,
     /// Longest total delivery time in minutes.
+    #[serde(alias = "max_eta")]
     pub max_eta_minutes: Option<i32>,
     /// Lowest spice level, 0 to 5. Use 3 or more for "spicy".
     pub min_spice: Option<i32>,
     /// Highest spice level, 0 to 5. Use 1 for "mild" or "light".
     pub max_spice: Option<i32>,
     /// Extra allergens to avoid for this request, on top of the user's profile.
-    pub exclude_allergens: Vec<String>,
+    pub exclude_allergens: Option<Vec<String>>,
     /// Also list closed restaurants. They still cannot take orders.
-    pub include_closed: bool,
-    pub sort_by: SortBy,
+    pub include_closed: Option<bool>,
+    /// "rating" (default), "price" or "eta".
+    pub sort_by: Option<SortBy>,
     /// Number of restaurants to return, 1 to 20. Default 8.
     pub limit: Option<usize>,
 }
@@ -213,7 +219,23 @@ pub async fn search(
 ) -> Result<SearchResults, AppError> {
     let mut conn = pool.acquire().await?;
     let profile = profile::load(&mut conn, user).await?;
-    let extra = normalize_allergens(&input.exclude_allergens)?;
+    let extra = normalize_allergens(input.exclude_allergens.as_deref().unwrap_or_default())?;
+    let sort_by = input.sort_by.unwrap_or_default();
+    let same_city = |c: &str| {
+        let c = c.trim();
+        c.is_empty()
+            || c.eq_ignore_ascii_case(&profile.city)
+            || (c.eq_ignore_ascii_case("bangalore") && profile.city == "Bengaluru")
+    };
+    if !input.city.as_deref().is_none_or(same_city) {
+        return Err(AppError::rule(
+            "OUT_OF_DELIVERY_AREA",
+            format!(
+                "The user's address is in {}, so only that city can be searched.",
+                profile.city
+            ),
+        ));
+    }
     let query = words(input.query.as_deref().unwrap_or_default());
     let cuisine = input.cuisine.as_deref().map(str::trim).filter(|c| !c.is_empty());
 
@@ -249,7 +271,7 @@ pub async fn search(
         let mut found: Vec<Dish> = Vec::new();
         for d in dishes.iter().filter(|d| d.restaurant_id == r.id) {
             let wanted = (place_matches || contains_all(&d.name, &query))
-                && (!input.veg_only || d.veg_type == "veg")
+                && (!input.veg_only.unwrap_or(false) || d.veg_type == "veg")
                 && input.max_price.is_none_or(|max| d.price <= max)
                 && input.max_eta_minutes.is_none_or(|max| d.prep_minutes + travel <= max)
                 && input.min_spice.is_none_or(|min| d.spice_level >= min)
@@ -268,14 +290,14 @@ pub async fn search(
         if found.is_empty() {
             continue;
         }
-        if !r.is_open && !input.include_closed {
+        if !r.is_open && !input.include_closed.unwrap_or(false) {
             closed_matches += 1;
             continue;
         }
         if r.is_open {
             total += found.len();
         }
-        match input.sort_by {
+        match sort_by {
             SortBy::Rating => found.sort_by(|a, b| b.rating.total_cmp(&a.rating)),
             SortBy::Price => found.sort_by_key(|d| d.price),
             SortBy::Eta => found.sort_by_key(|d| d.eta_minutes),
@@ -284,7 +306,7 @@ pub async fn search(
         results.push(RestaurantMatch { restaurant: r.view(&profile), dishes: found });
     }
     results.sort_by(|a, b| {
-        let order = match input.sort_by {
+        let order = match sort_by {
             SortBy::Rating => b.restaurant.rating.total_cmp(&a.restaurant.rating),
             SortBy::Price => a.dishes[0].price.cmp(&b.dishes[0].price),
             SortBy::Eta => a.dishes[0].eta_minutes.cmp(&b.dishes[0].eta_minutes),
@@ -356,11 +378,12 @@ pub async fn menu(pool: &PgPool, user: Uuid, restaurant_id: &str) -> Result<Menu
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(inline)]
 pub enum CartMode {
-    /// Add to whatever quantity is already in the cart.
+    // Add to whatever quantity is already in the cart.
     #[default]
     Add,
-    /// Make the quantity exactly this number. 0 removes the dish.
+    // Make the quantity exactly this number. 0 removes the dish.
     Set,
 }
 
@@ -374,10 +397,10 @@ pub struct AddToCartInput {
     pub quantity: Option<i32>,
     /// "add" (default) or "set". Use "set" for "make it two", and "set" with 0 to remove.
     #[serde(default)]
-    pub mode: CartMode,
+    pub mode: Option<CartMode>,
     /// Empty the cart first. Needed to switch to another restaurant; ask the user before using it.
     #[serde(default)]
-    pub replace_cart: bool,
+    pub replace_cart: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -551,7 +574,9 @@ pub async fn add_to_cart(
     input: AddToCartInput,
 ) -> Result<Cart, AppError> {
     let quantity = input.quantity.unwrap_or(1);
-    let lowest = if input.mode == CartMode::Set { 0 } else { 1 };
+    let mode = input.mode.unwrap_or_default();
+    let replace_cart = input.replace_cart.unwrap_or(false);
+    let lowest = if mode == CartMode::Set { 0 } else { 1 };
     if !(lowest..=MAX_QUANTITY).contains(&quantity) {
         return Err(AppError::Invalid(format!("quantity must be {lowest} to {MAX_QUANTITY}")));
     }
@@ -575,7 +600,7 @@ pub async fn add_to_cart(
         let place = restaurant(&mut tx, &dish.restaurant_id).await?;
         ensure_serves(&place, &cart.profile)?;
         ensure_allowed(&cart.profile, &dish)?;
-        if input.replace_cart {
+        if replace_cart {
             clear_items(&mut tx, user).await?;
         } else if let Some(current) = cart.place.as_ref().filter(|p| p.id != place.id) {
             return Err(AppError::rule(
@@ -589,9 +614,9 @@ pub async fn add_to_cart(
         let existing = cart
             .lines
             .iter()
-            .find(|l| l.dish.id == dish.id && !input.replace_cart)
+            .find(|l| l.dish.id == dish.id && !replace_cart)
             .map_or(0, |l| l.quantity);
-        let wanted = if input.mode == CartMode::Add { existing + quantity } else { quantity };
+        let wanted = if mode == CartMode::Add { existing + quantity } else { quantity };
         if wanted > MAX_QUANTITY {
             return Err(AppError::Invalid(format!("at most {MAX_QUANTITY} of one dish")));
         }
