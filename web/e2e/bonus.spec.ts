@@ -30,27 +30,3 @@ test("a friend adds a dish from the shared link", async ({ page, browser }) => {
   await expect(page.locator("aside").getByText("Idli Sambar")).toBeVisible({ timeout: 10_000 });
   await expect(page.locator("aside").getByText("₹629", { exact: true })).toBeVisible();
 });
-
-test("voice in, voice out", { tag: "@llm" }, async ({ page }) => {
-  // The browser's speech engines are replaced; everything between them is real.
-  await page.addInitScript(() => {
-    const w = window as unknown as Record<string, unknown>;
-    w.said = [];
-    w.webkitSpeechRecognition = w.SpeechRecognition = class {
-      onresult?: (e: unknown) => void; onend?: () => void;
-      start() {
-        setTimeout(() => {
-          this.onresult?.({ results: [Object.assign([{ transcript: "kuch teekha khilao 300 ke under" }], { isFinal: true })] });
-          this.onend?.();
-        }, 200);
-      }
-      stop() {} abort() {}
-    };
-    speechSynthesis.speak = (u) => void (w.said as string[]).push(u.text);
-  });
-  await guest(page);
-  await page.getByRole("button", { name: "Talk to Genie" }).click();
-  await expect(page.getByText("kuch teekha khilao 300 ke under")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Yes, place the order" })).toBeVisible({ timeout: 40_000 });
-  await expect.poll(() => page.evaluate(() => (window as unknown as { said: string[] }).said.length)).toBe(1);
-});

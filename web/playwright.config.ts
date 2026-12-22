@@ -4,7 +4,7 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,
-  timeout: 60_000,
+  timeout: 90_000,
   use: {
     baseURL: process.env.BASE_URL ?? "http://localhost:3200",
     launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },

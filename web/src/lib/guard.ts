@@ -3,8 +3,16 @@
  * this file enforces what the user says in the chat, and that they really said yes.
  */
 
+/** Everyday Hindi words, as people type them and as the voice engine spells them. */
+const HINDI: [RegExp, string][] = [
+  [/^m(?:oo|u)ng(?:a)?(?:ph|f)a?li$/, "peanut"],
+  [/^(?:doo?dh?|dahi)$/, "dairy"],
+  [/^and[ae]$/, "egg"],
+  [/^(?:kaju|badam|pista)$/, "tree_nut"],
+  [/^(?:jhinga|kekda)$/, "shellfish"],
+];
 const ALLERGEN =
-  "(?:tree[ -]?nuts?|peanuts?|groundnuts?|nuts?|cashews?|almonds?|walnuts?|pistachios?|dairy|milk|lactose|cheese|gluten|wheat|eggs?|soya|soy|shellfish|prawns?|shrimps?|crabs?|seafood|fish|sesame|mustard)";
+  "(?:m(?:oo|u)nga?(?:ph|f)a?li|doo?dh?|dahi|and[ae]|kaju|badam|pista|jhinga|kekda|tree[ -]?nuts?|peanuts?|groundnuts?|nuts?|cashews?|almonds?|walnuts?|pistachios?|dairy|milk|lactose|cheese|gluten|wheat|eggs?|soya|soy|shellfish|prawns?|shrimps?|crabs?|seafood|fish|sesame|mustard)";
 const LIST = `${ALLERGEN}(?:\\s*(?:,|/|&|\\band\\b|\\bor\\b|\\bnor\\b)+\\s*(?:any\\s+|no\\s+)?${ALLERGEN})*`;
 const AVOID = [
   new RegExp(
@@ -12,7 +20,7 @@ const AVOID = [
     "gi",
   ),
   new RegExp(`\\b(${LIST})[ -]?(?:free\\b|allerg(?:y|ies|ic)\\b)`, "gi"),
-  new RegExp(`\\b(${ALLERGEN})\\s+(?:nahi|nahin|mat)\\b`, "gi"),
+  new RegExp(`\\b(${ALLERGEN})\\s+(?:(?:nahi|nahin|mat)\\b|(?:se|ki)\\s+(?:allergy|allergic|elarji)\\b)`, "gi"),
 ];
 const DIET =
   /\b(?:i am|i'm|im|we are|we're|main|mai)\s+(?:(?:a|an|pure|strictly|strict)\s+)*(vegetarian|vegan|veg|jain|eggetarian)\b/gi;
@@ -28,7 +36,8 @@ export function statedLimits(userTexts: string[]): Limits {
     for (const pattern of AVOID) {
       for (const match of text.matchAll(pattern)) {
         for (const word of match[1].match(new RegExp(ALLERGEN, "gi")) ?? []) {
-          found.add(word.toLowerCase().replace(/[ -]/g, "_"));
+          const plain = word.toLowerCase().replace(/[ -]/g, "_");
+          found.add(HINDI.find(([spelling]) => spelling.test(plain))?.[1] ?? plain);
         }
       }
     }

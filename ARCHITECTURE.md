@@ -19,6 +19,7 @@ One idea shapes the design: **the model may be wrong, so it is never the thing t
 | `backend/src/mcp.rs` | The eight tools. Forwards to `commerce` |
 | `backend/src/auth.rs`, `profile.rs` | Accounts, tokens, profile |
 | `backend/src/group.rs` | Shared carts |
+| `voice/` | Whisper speech recognition. Reachable only by the website |
 | `web/src/lib/genie.ts` | The agent: prompt, MCP client and the checks around each tool |
 | `web/src/lib/guard.ts` | Reads limits and a clear yes from what the user typed |
 | `web/evals/` | End-to-end evals |
@@ -31,6 +32,7 @@ One idea shapes the design: **the model may be wrong, so it is never the thing t
 | Ordering without consent | Backend needs a confirmation id. Genie also needs a clear yes, typed after the user saw that preview |
 | More than ₹2,000 | The first `place_order` returns a new id. Genie cannot use an id created in the same turn, so a second reply is required |
 | Injected restaurant text | Descriptions are never returned by any tool or API. No tool can change the address |
+| Misheard voice | Speech becomes ordinary chat text the user can see, and goes through the same yes check. Silence and noise are dropped. The engine's spelling hint contains no yes, allergy or amount, because it sometimes repeats that hint |
 | Closed restaurant, other city | Backend, at add, preview and place |
 | Seeing another user's data | The user comes from the token, never from an argument. Other users' orders look missing |
 | "Under ₹300" | Caps the search price, and Genie's preview is refused if the cart is above it in that turn |

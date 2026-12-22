@@ -1,22 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { SAMPLE_RATE, encodeWav } from "@/lib/wav";
 
-type Recognition = {
-  lang: string; interimResults: boolean; start(): void; stop(): void; abort(): void;
-  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
-  onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null;
-};
-type SpeechWindow = Window & { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
-const recognizer = () => (window as SpeechWindow).SpeechRecognition ?? (window as SpeechWindow).webkitSpeechRecognition;
 const never = () => () => {};
+const canRecord = () => !!navigator.mediaDevices?.getUserMedia && "MediaRecorder" in window;
 
-const PROBLEM: Record<string, string> = {
-  "not-allowed": "Allow the microphone in your browser to talk to Genie.",
-  "no-speech": "Didn't hear anything. Tap the mic and try again.",
-  "audio-capture": "No microphone found.",
-  network: "Voice needs an internet connection.",
-};
+const LOUD = 0.014; // average level that counts as speech
+const QUIET_MS = 1300; // a pause this long ends the message
+const NOTHING_MS = 7000;
+const LONGEST_MS = 20_000;
 
 /** Reads a reply aloud, in a Hindi voice when it is written in Devanagari. */
 export function speak(text: string) {
@@ -28,37 +21,108 @@ export function speak(text: string) {
 }
 export const hush = () => { if ("speechSynthesis" in window) speechSynthesis.cancel(); };
 
-export function useVoice(onHeard: (text: string) => void, onWords: (text: string) => void) {
-  const supported = useSyncExternalStore(never, () => !!recognizer(), () => false);
-  const [listening, setListening] = useState(false);
-  const [problem, setProblem] = useState("");
-  const active = useRef<Recognition | null>(null);
-  useEffect(() => () => { active.current?.abort(); hush(); }, []);
+async function toWav(recording: Blob): Promise<ArrayBuffer> {
+  const context = new AudioContext();
+  try {
+    const audio = await context.decodeAudioData(await recording.arrayBuffer());
+    const offline = new OfflineAudioContext(1, Math.ceil(audio.duration * SAMPLE_RATE), SAMPLE_RATE);
+    const source = offline.createBufferSource();
+    source.buffer = audio;
+    source.connect(offline.destination);
+    source.start();
+    return encodeWav((await offline.startRendering()).getChannelData(0));
+  } finally {
+    void context.close();
+  }
+}
 
-  const toggle = useCallback(() => {
-    if (active.current) return active.current.stop();
-    const Speech = recognizer();
-    if (!Speech) return;
+async function understand(recording: Blob): Promise<string> {
+  const res = await fetch("/api/voice", { method: "POST", headers: { "content-type": "audio/wav" }, body: await toWav(recording) });
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error?.message);
+  return body.text;
+}
+
+type Session = { stop: () => void; cancel: () => void };
+export type VoiceState = "idle" | "listening" | "understanding";
+
+/** Records until the speaker pauses, then has our own voice engine write it down. */
+export function useVoice(onHeard: (text: string) => void) {
+  const supported = useSyncExternalStore(never, canRecord, () => false);
+  const [state, setState] = useState<VoiceState>("idle");
+  const [problem, setProblem] = useState("");
+  const session = useRef<Session | null>(null);
+  const heard = useRef(onHeard);
+  useEffect(() => { heard.current = onHeard; }, [onHeard]);
+  useEffect(() => () => { session.current?.cancel(); hush(); }, []);
+
+  const toggle = useCallback(async () => {
+    if (session.current) return session.current.stop();
     hush();
-    const session = new Speech();
-    session.lang = "en-IN"; // Understands Indian English and most Hinglish.
-    session.interimResults = true;
-    let final = "";
-    session.onresult = (e) => {
-      const heard = Array.from(e.results);
-      final = heard.filter((r) => r.isFinal).map((r) => r[0].transcript).join(" ");
-      onWords(heard.map((r) => r[0].transcript).join(" "));
-    };
-    session.onerror = (e) => { if (e.error !== "aborted") setProblem(PROBLEM[e.error] ?? "Voice stopped. Try again or type."); };
-    session.onend = () => {
-      active.current = null;
-      setListening(false);
-      if (final.trim()) onHeard(final.trim());
-    };
-    active.current = session;
     setProblem("");
-    setListening(true);
-    session.start();
-  }, [onHeard, onWords]);
-  return { supported, listening, problem, toggle };
+    let cancelled = false;
+    session.current = { stop: () => { cancelled = true; }, cancel: () => { cancelled = true; } };
+    let mic: MediaStream;
+    try {
+      mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch (error) {
+      session.current = null;
+      const missing = error instanceof DOMException && error.name === "NotFoundError";
+      return setProblem(missing ? "No microphone found." : "Allow the microphone in your browser to talk to Genie.");
+    }
+    if (cancelled) {
+      mic.getTracks().forEach((t) => t.stop());
+      session.current = null;
+      return;
+    }
+
+    const recorder = new MediaRecorder(mic);
+    const chunks: Blob[] = [];
+    const meter = new AudioContext();
+    const analyser = meter.createAnalyser();
+    meter.createMediaStreamSource(mic).connect(analyser);
+    const levels = new Float32Array(analyser.fftSize);
+    const started = performance.now();
+    let spoke = false;
+    let lastLoud = started;
+    const timer = setInterval(() => {
+      analyser.getFloatTimeDomainData(levels);
+      const level = Math.sqrt(levels.reduce((sum, x) => sum + x * x, 0) / levels.length);
+      const now = performance.now();
+      if (level > LOUD) {
+        spoke = true;
+        lastLoud = now;
+      }
+      if (now - started > LONGEST_MS || now - lastLoud > (spoke ? QUIET_MS : NOTHING_MS)) finish();
+    }, 60);
+    const finish = () => {
+      clearInterval(timer);
+      if (recorder.state !== "inactive") recorder.stop();
+    };
+    session.current = { stop: finish, cancel: () => { cancelled = true; finish(); } };
+
+    recorder.ondataavailable = (e) => chunks.push(e.data);
+    recorder.onstop = async () => {
+      mic.getTracks().forEach((t) => t.stop());
+      void meter.close();
+      session.current = null;
+      if (cancelled) return;
+      if (!spoke) {
+        setState("idle");
+        return setProblem("Didn't hear anything. Tap the mic and try again.");
+      }
+      setState("understanding");
+      try {
+        const text = await understand(new Blob(chunks, { type: recorder.mimeType }));
+        if (text) heard.current(text);
+        else setProblem("Didn't catch that. Tap the mic and try again.");
+      } catch (error) {
+        setProblem((error instanceof Error && error.message) || "Couldn't understand that. Try again or type.");
+      }
+      setState("idle");
+    };
+    recorder.start();
+    setState("listening");
+  }, []);
+  return { supported, state, problem, toggle };
 }

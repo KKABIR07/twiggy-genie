@@ -144,7 +144,7 @@ export default function ChatApp() {
     setChanging(false);
   };
 
-  const voice = useVoice((heard) => send(heard, true), setText);
+  const voice = useVoice((heard) => send(heard, true));
 
   const lastId = messages.at(-1)?.id;
   const hasCart = !!state.cart?.items.length;
@@ -247,10 +247,10 @@ export default function ChatApp() {
           <label htmlFor="message" className="sr-only">Message Genie</label>
           <textarea id="message" ref={input} rows={1} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(text); } }}
-            placeholder={voice.listening ? "Listening…" : "Tell Genie what you'd like"} className="field-sizing-content max-h-40 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-3 py-2 text-lg outline-none placeholder:text-ink-soft" />
+            placeholder={voice.state === "listening" ? "Listening…" : voice.state === "understanding" ? "Writing that down…" : "Tell Genie what you'd like"} className="field-sizing-content max-h-40 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-3 py-2 text-lg outline-none placeholder:text-ink-soft" />
           {voice.supported && !busy && (
-            <button type="button" onClick={voice.toggle} aria-pressed={voice.listening} aria-label={voice.listening ? "Stop listening" : "Talk to Genie"}
-              className={`grid size-11 shrink-0 place-items-center rounded-lg border ${voice.listening ? "animate-pulse border-action bg-action text-action-ink" : "border-line"}`}>
+            <button type="button" onClick={() => void voice.toggle()} disabled={voice.state === "understanding"} aria-pressed={voice.state === "listening"} aria-label={voice.state === "listening" ? "Stop listening" : "Talk to Genie"}
+              className={`grid size-11 shrink-0 place-items-center rounded-lg border ${voice.state !== "idle" ? "animate-pulse border-action bg-action text-action-ink" : "border-line"}`}>
               <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
             </button>
           )}

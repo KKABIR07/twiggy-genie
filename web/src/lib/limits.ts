@@ -16,6 +16,11 @@ function take(key: string, limit: { count: number; ms: number }): boolean {
   return entry.count <= limit.count;
 }
 
+/** The voice engine shares the server's processors, so recordings are limited too. */
+export function allowVoice(token: string): boolean {
+  return take(`voice:${createHash("sha256").update(token).digest("hex")}`, PER_USER);
+}
+
 export function allowMessage(token: string): boolean {
   if (hits.size > 10_000) {
     for (const [key, entry] of hits) {

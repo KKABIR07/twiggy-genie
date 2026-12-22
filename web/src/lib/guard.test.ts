@@ -10,6 +10,10 @@ describe("statedLimits", () => {
     ["I have a shellfish allergy", ["shellfish"], undefined],
     ["I’m vegan", ["dairy", "egg"], "veg"],
     ["peanut mat dalna, main jain hoon", ["peanut"], "jain"],
+    ["tinsaur rupiye ke andar mungafli nahi chahiye", ["peanut"], undefined],
+    ["Mujhe dood se allergy hai, kuch meetha khilao", ["dairy"], undefined],
+    ["bina kaju ke, moongphali nahi", ["peanut", "tree_nut"], undefined],
+    ["dahi vada khilao", [], undefined],
     ["I'm not allergic to peanuts", [], undefined],
     ["egg fried rice please", [], undefined],
     ["veg biryani", [], undefined],
@@ -33,7 +37,7 @@ describe("statedMaxTotal", () => {
 });
 
 describe("isClearYes", () => {
-  it.each(["yes", "Yes, place the order", "ok go ahead", "haan kar do", "theek hai", "हाँ", "👍"])(
+  it.each(["yes", "Yes, place the order", "ok go ahead", "haan kar do", "Haa, order kar doi.", "Yes.", "theek hai", "हाँ", "👍"])(
     "accepts %s",
     (t) => expect(isClearYes(t)).toBe(true),
   );
@@ -45,6 +49,9 @@ describe("isClearYes", () => {
     "is it spicy?",
     "make it two",
     "nahi",
+    "Nahi, rukwo abhi mat bhejo.",
+    "No, wait.",
+    "Make it too.",
     "",
   ])("rejects %s", (t) => expect(isClearYes(t)).toBe(false));
 });

@@ -89,7 +89,7 @@ Full replies are in [web/evals/results/latest.json](web/evals/results/latest.jso
 
 - **Live tracking** pushed to the chat with server-sent events, and a readable trace of every tool call.
 - **"My usual"** from past orders.
-- **Voice** in and out, using the browser's speech engine. Works in Chrome, Edge and Safari; some browsers send audio to their own speech service.
+- **Voice** in English and Hinglish. Speech is understood by our own Whisper engine on the same server, in about a second, so it works in any modern browser and recordings are not sent to a third party. Replies are read aloud by the browser.
 - **Hinglish**, typed or spoken.
 - **Group orders:** friends add dishes from a shared link without an account. The host's diet and allergy rules cover the whole cart, and only the host can order.
 - **Suggestions** from the time of day and live weather (Open-Meteo).
@@ -112,6 +112,8 @@ In a second terminal:
 ```sh
 cd web && npm ci && npm run dev # http://localhost:3200
 ```
+
+Voice needs the engine in `voice/`. To use it locally, run `docker build -t twiggy-voice voice && docker run -p 127.0.0.1:8080:8080 twiggy-voice`. Everything else works without it.
 
 ## Tests
 

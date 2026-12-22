@@ -33,12 +33,20 @@ services:
   web:
     build: ../web
     restart: unless-stopped
-    depends_on: [api]
+    depends_on: [api, voice]
     environment:
       BACKEND_URL: http://api:3201
+      VOICE_URL: http://voice:8080
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     ports: ["127.0.0.1:3200:3200"]
     mem_limit: 1g
+    logging: *logging
+  voice:
+    build: ../voice
+    restart: unless-stopped
+    # The server also runs other sites, so the engine may not take every core.
+    cpus: 3.5
+    mem_limit: 1500m
     logging: *logging
 volumes:
   db-data:
