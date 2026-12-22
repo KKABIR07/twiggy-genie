@@ -5,7 +5,7 @@ import { speaker } from "@/lib/speaker";
 import { MicIcon, SoundIcon } from "./Icons";
 import type { Genie } from "./useGenie";
 
-const HINT = { idle: "Tell Genie what you'd like", listening: "Listening…", understanding: "Writing that down…" };
+const HINT = { idle: "Ask Genie", listening: "Listening…", understanding: "One moment…" };
 const square = "grid size-11 shrink-0 place-items-center rounded-lg border transition-colors";
 
 /** Type or talk to Genie, and choose whether it answers aloud. */
