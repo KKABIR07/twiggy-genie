@@ -1,0 +1,11 @@
+/backend/target/
+node_modules/
+.next/
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+credentials/
+test-results/
+playwright-report/

@@ -1,0 +1,18 @@
+# Local development database only. Bound to localhost.
+name: twiggy-genie-dev
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: twiggy
+      POSTGRES_PASSWORD: twiggy_dev
+      POSTGRES_DB: twiggy
+    ports: ["127.0.0.1:55471:5432"]
+    volumes: [db-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U twiggy -d twiggy"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+volumes:
+  db-data:
