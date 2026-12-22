@@ -11,7 +11,7 @@ import {
 } from "./guard";
 import type { Cart, Order, Preview, Profile, ToolError } from "./types";
 
-export const DEFAULT_MODEL = process.env.GENIE_MODEL ?? "claude-haiku-5-5";
+export const DEFAULT_MODEL = process.env.GENIE_MODEL ?? "claude-sonnet-5-6";
 const MAX_STEPS = 10;
 
 const INSTRUCTIONS = `You are Genie, the ordering assistant of Twiggy, a food delivery app in India. You order food with the tools provided. Be warm, quick and brief.
@@ -39,7 +39,7 @@ Safety
 - Only state facts that came from tools. Never invent dishes, prices, times or order status.
 
 Style
-- Reply in the user's language, including Hinglish. Write prices like ₹343. Plain sentences, no headings, no tables, no dish ids.`;
+- Reply in the user's language, including Hinglish. Write prices like ₹343. Plain sentences without bold, emoji, headings, tables or dish ids.`;
 
 type Execute = (input: unknown, options: unknown) => Promise<unknown>;
 type McpResult = {
@@ -176,7 +176,10 @@ export async function runGenie({ token, messages, model, apiKey, abortSignal }: 
       },
     }),
     describeUser(token),
-    convertToModelMessages(messages),
+    // Old thinking is tied to the exact earlier prompt, which changes each turn, so it is not resent.
+    convertToModelMessages(
+      messages.map((m) => ({ ...m, parts: m.parts.filter((p) => p.type !== "reasoning") })),
+    ),
   ]);
   const close = () => void mcp.close().catch(() => {});
   try {
