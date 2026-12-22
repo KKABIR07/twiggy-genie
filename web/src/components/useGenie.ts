@@ -3,6 +3,7 @@
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { statedLimits, textOf } from "@/lib/guard";
 import { speaker } from "@/lib/speaker";
 import { takePhrases } from "@/lib/speech";
 import type { Cart, Order, Profile } from "@/lib/types";
@@ -131,6 +132,17 @@ export function useGenie() {
     await fetch(`/api/twiggy/${path}`, { method: "POST", body: body ? JSON.stringify(body) : undefined }).catch(() => null);
     await refresh();
   };
+  /** Adds a dish from a picture card. Limits stated in this chat apply here as well. */
+  const addDish = async (dish_id: string, replace_cart: boolean): Promise<{ code: string; message: string } | null> => {
+    const limits = statedLimits(messages.filter((m) => m.role === "user").map(textOf));
+    const res = await fetch("/api/twiggy/cart/items", { method: "POST", body: JSON.stringify({ dish_id, replace_cart, ...limits }) }).catch(() => null);
+    if (!res) return { code: "OFFLINE", message: "Can't reach Twiggy. Check your connection and try again." };
+    if (res.ok) {
+      await refresh();
+      return null;
+    }
+    return (await res.json().catch(() => null))?.error ?? { code: "FAILED", message: "That didn't work. Try again." };
+  };
   const clear = () => {
     speaker.stop();
     chat.setMessages([]);
@@ -142,7 +154,7 @@ export function useGenie() {
 
   return {
     ...state, session, refresh, messages, busy, status, error: chat.error, stop: () => { speaker.stop(); void chat.stop(); },
-    retry: () => void chat.regenerate(), send, post, clear, forget, voice, speaking, talkBack: talkBack === "on", setTalkBack,
+    retry: () => void chat.regenerate(), send, post, addDish, clear, forget, voice, speaking, talkBack: talkBack === "on", setTalkBack,
   };
 }
 export type Genie = ReturnType<typeof useGenie>;

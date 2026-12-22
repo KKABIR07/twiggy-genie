@@ -8,7 +8,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 ENV BASE=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
 RUN curl -fsSL -o model.onnx $BASE/kokoro-v1.0.int8.onnx && curl -fsSL -o voices.bin $BASE/voices-v1.0.bin && chmod a+r model.onnx voices.bin
-COPY server.py .
+COPY accent.py server.py ./
 USER app
 EXPOSE 8090
 CMD ["python", "-u", "server.py"]

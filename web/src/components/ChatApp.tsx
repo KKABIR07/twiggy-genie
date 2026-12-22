@@ -93,7 +93,11 @@ export default function ChatApp() {
                     </button>
                   ))}
                 </div>
-                {order && <button className="btn-quiet mt-4" onClick={() => send("My usual, please")}>My usual, please</button>}
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button className="btn-quiet" onClick={() => send("Show me the menu")}>Show me the menu</button>
+                  <button className="btn-quiet" onClick={() => send("Show me spicy dishes")}>Show me spicy dishes</button>
+                  {order && <button className="btn-quiet" onClick={() => send("My usual, please")}>My usual, please</button>}
+                </div>
               </div>
             )}
           </div>

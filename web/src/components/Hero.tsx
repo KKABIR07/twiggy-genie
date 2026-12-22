@@ -82,6 +82,7 @@ export function Hero() {
             </form>
             <div className="mt-3 flex max-w-xl flex-wrap items-center gap-x-4 gap-y-2">
               <button type="button" className="btn-quiet gap-2" onClick={() => requestGenie({ kind: "talk" })}><MicIcon /> Or just say it</button>
+              <button type="button" className="btn-quiet" onClick={() => ask("Show me the menu")}>See the menu</button>
               <span id="ask-hint" role="status" className="text-action">{hint && "Type a dish, a mood or a budget first."}</span>
             </div>
             <ul className="mt-6 flex max-w-xl flex-wrap gap-x-6 gap-y-1" aria-label="Ideas">

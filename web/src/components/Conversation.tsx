@@ -2,7 +2,9 @@
 
 import type { UIMessage } from "ai";
 import { useEffect, useRef, type ReactNode } from "react";
+import { cardsIn, type Card } from "@/lib/cards";
 import type { PlaceResult, Preview, ToolError } from "@/lib/types";
+import { DishMenu } from "./DishMenu";
 import { LampArt } from "./LampArt";
 import { LiveStatus, PreviewCard } from "./OrderCards";
 import { ToolStep } from "./ToolStep";
@@ -18,6 +20,17 @@ function lastPreview(messages: UIMessage[]): Preview | undefined {
   }
   return undefined;
 }
+/** The picture menu for a reply that shows dishes without choosing one. */
+function menuFor(message: UIMessage): Card[] {
+  let cards: Card[] = [];
+  for (const part of message.parts) {
+    if (part.type !== "dynamic-tool" || part.state !== "output-available" || isError(part.output)) continue;
+    if (part.toolName === "add_to_cart" || part.toolName === "preview_order" || part.toolName === "place_order") return [];
+    const found = cardsIn(part.toolName, part.output);
+    if (found.length) cards = found;
+  }
+  return cards;
+}
 /** The server sends {"error":{"message"}} for refusals; anything else is a connection problem. */
 function readable(error: Error): string {
   try {
@@ -25,6 +38,11 @@ function readable(error: Error): string {
   } catch {
     return error.message.startsWith("Genie") ? error.message : "Can't reach Genie. Check your connection and try again.";
   }
+}
+
+function Menu({ message, genie, active }: { message: UIMessage; genie: Genie; active: boolean }) {
+  const cards = menuFor(message);
+  return cards.length > 0 && <DishMenu cards={cards} genie={genie} active={active} />;
 }
 
 export function Conversation({ genie, onChange, empty, className = "" }: { genie: Genie; onChange: () => void; empty?: ReactNode; className?: string }) {
@@ -44,9 +62,9 @@ export function Conversation({ genie, onChange, empty, className = "" }: { genie
             {m.parts.map((p) => (p.type === "text" ? p.text : "")).join("")}
           </p>
         ) : (
-          <div key={m.id} className="grid max-w-2xl min-w-0 gap-1">
+          <div key={m.id} className="grid min-w-0 gap-1">
             {m.parts.map((part, i) => {
-              if (part.type === "text") return part.text && <p key={i} className="text-lg whitespace-pre-wrap">{part.text.replaceAll("**", "")}</p>;
+              if (part.type === "text") return part.text && <p key={i} className="max-w-2xl text-lg whitespace-pre-wrap">{part.text.replaceAll("**", "")}</p>;
               if (part.type !== "dynamic-tool") return null;
               const active = m.id === lastId && !busy;
               const card = (preview: Preview, second = false) => (
@@ -67,6 +85,7 @@ export function Conversation({ genie, onChange, empty, className = "" }: { genie
               }
               return <div key={i} className="min-w-0"><ToolStep part={part} onAsk={active ? (ask) => send(ask) : undefined} />{extra}</div>;
             })}
+            {(m.id !== lastId || !busy) && <Menu message={m} genie={genie} active={m.id === lastId && !busy} />}
           </div>
         ))}
         {status === "submitted" && <p className="flex items-center gap-3 text-ink-soft"><LampArt className="lamp-busy w-11 text-action" /> Genie is thinking</p>}

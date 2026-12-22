@@ -1,8 +1,9 @@
 import Image from "next/image";
+import { baseName } from "@/lib/cards";
 
 /** "Masala Dosa (Large)" and "Masala Dosa" share one photo. */
 export function dishPhoto(name: string): string {
-  const slug = name.replace(/ \((Combo|Large|Regular|Special)\)$/, "").toLowerCase().replace(/[^a-z]+/g, "-").replace(/-$/, "");
+  const slug = baseName(name).toLowerCase().replace(/[^a-z]+/g, "-").replace(/-$/, "");
   return `/dishes/${slug}.webp`;
 }
 

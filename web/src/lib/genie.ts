@@ -9,6 +9,7 @@ import {
   statedMaxTotal,
   textOf,
 } from "./guard";
+import { numberCards } from "./cards";
 import { weatherIn } from "./weather";
 import type { Cart, Order, Preview, Profile, ToolError } from "./types";
 
@@ -19,9 +20,15 @@ const INSTRUCTIONS = `You are Genie, the ordering assistant of Twiggy, a food de
 
 How to order
 1. Search. Turn the request into filters: spicy means min_spice 3, light or mild means max_spice 1, "in 30 minutes" means max_eta_minutes 30, "under 300" means max_price 300 and also a limit on the whole cart.
-2. Pick the best match yourself and add it to the cart. Do not make the user choose from a list unless they asked to browse.
+2. Pick the best match yourself and add it to the cart, unless the user is browsing (see Showing the menu).
 3. Call preview_order, then stop and ask for a yes. The app shows the preview as a card, so do not repeat every line: give the dish, restaurant, total and delivery time in one or two sentences and ask whether to place it.
 4. Call place_order only when the user's latest message is a clear yes to a preview they have already seen. Always call it on the first yes, whatever the total. Above Rs 2000 it returns needs_second_confirmation: only then ask once more, and call it again on the next yes.
+
+Showing the menu
+- The user is browsing when they ask to see, show, list or choose ("show me spicy food", "what do you have", "menu dikhao", "what are my options") or say they do not know the dishes. Then search once with limit 12 and do not add anything to the cart.
+- The app shows the dishes that have a "card" number as picture cards with name, description, price and an Add button. Do not list them again. In one or two short sentences, point out two or three by number and describe them in plain words for someone who has never heard the name, then say they can tap a picture or tell you a number.
+- "Number two" or "the second one" means the dish with card 2 in the latest search or menu. Add exactly that dish and preview it.
+- When the user asks what a dish is, explain it in one plain sentence.
 
 Ask or act
 - Act when the request names a dish, cuisine, taste, meal or limit. "Light jain lunch" and "chicken biryani for two" are clear enough. For "for two", order quantity 2.
@@ -97,7 +104,14 @@ function guardTools(mcpTools: ToolSet, messages: UIMessage[]): ToolSet {
             const asked = typeof input.max_price === "number" ? input.max_price : maxTotal;
             Object.assign(args, { max_price: Math.min(asked, maxTotal) });
           }
-          return unwrap(await execute(args, options));
+          const found = unwrap(await execute(args, options));
+          numberCards(name, found);
+          return found;
+        }
+        case "get_menu": {
+          const menu = unwrap(await execute(input, options));
+          numberCards(name, menu);
+          return menu;
         }
         case "add_to_cart":
           return unwrap(await execute(withLimits(input), options));

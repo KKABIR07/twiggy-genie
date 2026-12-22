@@ -10,7 +10,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np
 from kokoro_onnx import Kokoro
 
-VOICE = "hf_alpha"
+from accent import phonemes
+
+VOICE = "hf_alpha"  # Indian woman
+SPEED = 1.05
 MAX_CHARS = 400
 engine = Kokoro("model.onnx", "voices.bin")
 one_at_a_time = threading.Lock()
@@ -18,9 +21,12 @@ one_at_a_time = threading.Lock()
 
 @lru_cache(maxsize=200)
 def speak(text: str) -> bytes:
-    lang = "hi" if re.search(r"[\u0900-\u097F]", text) else "en-us"
     with one_at_a_time:
-        samples, rate = engine.create(text, voice=VOICE, speed=1.12, lang=lang)
+        if re.search(r"[\u0900-\u097F]", text):
+            samples, rate = engine.create(text, voice=VOICE, speed=SPEED, lang="hi")
+        else:
+            sounds = phonemes(text, engine.tokenizer.phonemize)
+            samples, rate = engine.create(sounds, voice=VOICE, speed=SPEED, is_phonemes=True)
     out = io.BytesIO()
     with wave.open(out, "wb") as wav:
         wav.setnchannels(1)

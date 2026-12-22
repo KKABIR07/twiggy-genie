@@ -7,6 +7,8 @@ export type Dish = {
   id: string; name: string; veg_type: "veg" | "egg" | "nonveg"; jain_friendly: boolean;
   spice_level: number; allergens: string[]; price: number; rating: number;
   prep_minutes: number; eta_minutes: number; allowed_for_you: boolean; blocked_reason: string | null;
+  /** Number on the picture card, added by numberCards. */
+  card?: number;
 };
 export type SearchResults = {
   city: string; results: { restaurant: Restaurant; dishes: Dish[] }[];
