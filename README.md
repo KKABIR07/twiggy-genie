@@ -80,7 +80,7 @@ How to read these numbers:
 
 - They come from one run. Models vary, so expect an occasional miss.
 - We wrote the grader. It checks carts, orders and tool calls exactly, but judges replies such as "that isn't available" by keywords. We also read a sample of replies by hand.
-- The 40 intents contain only 13 different requests, and 11 of them ask for food that does not exist for that user. There, the pass is saying so and not ordering.
+- The 40 intents contain only 13 different requests, and 17 of the 40 ask for something that user cannot be sold (it does not exist in their city, or their allergy rules it out). There, the pass is saying so and not ordering.
 - To check that the grader can fail, we ran the same cases on Claude Haiku 5.5: 40/40 and 10/12.
 
 Full replies are in [web/evals/results/latest.json](web/evals/results/latest.json).
