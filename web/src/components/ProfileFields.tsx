@@ -2,8 +2,8 @@ import type { Profile } from "@/lib/types";
 
 export const CITIES = ["Bengaluru", "Chennai", "Delhi", "Hyderabad", "Mumbai", "Pune"];
 const DIETS = [["veg", "Veg"], ["jain", "Jain"], ["eggetarian", "Veg and egg"], ["nonveg", "Everything"]] as const;
-const ALLERGENS = [["dairy", "Dairy"], ["egg", "Egg"], ["gluten", "Gluten"], ["peanut", "Peanut"], ["shellfish", "Shellfish"], ["soy", "Soy"], ["tree_nut", "Tree nuts"]] as const;
-const chip = "flex min-h-11 cursor-pointer items-center rounded-full border-2 border-line bg-surface px-4 has-checked:border-action has-checked:bg-action has-checked:text-action-ink has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-action";
+export const ALLERGENS = [["dairy", "Dairy"], ["egg", "Egg"], ["gluten", "Gluten"], ["peanut", "Peanut"], ["shellfish", "Shellfish"], ["soy", "Soy"], ["tree_nut", "Tree nuts"]] as const;
+export const chip = "flex min-h-11 cursor-pointer items-center rounded-full border-2 border-line bg-surface px-4 has-checked:border-action has-checked:bg-action has-checked:text-action-ink has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-action";
 
 export function ProfileFields({ profile }: { profile?: Profile }) {
   return (

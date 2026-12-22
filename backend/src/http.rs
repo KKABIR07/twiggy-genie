@@ -2,7 +2,7 @@ use crate::{
     auth::{self, AuthUser, RateLimiter},
     commerce::{self, AddToCartInput, SearchInput},
     error::{AppError, Body},
-    mcp,
+    group, mcp,
 };
 use axum::{
     Json, Router,
@@ -39,6 +39,9 @@ pub fn router(pool: PgPool) -> Router {
         .route("/api/restaurants/{id}/menu", get(menu))
         .route("/api/cart", get(cart))
         .route("/api/cart/items", post(add_item))
+        .route("/api/group", post(group::create))
+        .route("/api/group/{code}", get(group::view))
+        .route("/api/group/{code}/items", post(group::add_item))
         .route("/api/orders/preview", post(preview))
         .route("/api/orders", get(orders).post(place))
         .route("/api/orders/{id}", get(order))

@@ -6,14 +6,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Cart, Order, PlaceResult, Preview, Profile, ToolError } from "@/lib/types";
+import type { Ideas } from "@/lib/weather";
 import { FIRST_ASK } from "./Hero";
 import { LampArt } from "./LampArt";
 import { CartPanel, LiveStatus, PreviewCard, Tracker } from "./OrderCards";
 import { ProfileDialog } from "./ProfileDialog";
+import { ShareCart } from "./ShareCart";
 import { ToolStep } from "./ToolStep";
+import { hush, speak, useVoice } from "./useVoice";
 
 const HISTORY = "genie:chat";
-const IDEAS = ["Something light for lunch", "Spicy, under ₹300, in 30 minutes", "Kuch meetha khilao", "My usual, please"];
+const GROUP = "genie:group";
+const GROUP_MS = 3 * 60 * 60_000;
 const DIET = { veg: "Veg", jain: "Jain", eggetarian: "Veg and egg", nonveg: "Everything" };
 type State = { profile: Profile | null; cart: Cart | null; order: Order | null };
 
@@ -54,6 +58,9 @@ export default function ChatApp() {
   const end = useRef<HTMLDivElement>(null);
   const started = useRef(false);
   const [initial] = useState(saved);
+  const [ideas, setIdeas] = useState<Ideas | null>(null);
+  const [sharing, setSharing] = useState(() => Date.now() - Number(sessionStorage.getItem(GROUP) ?? 0) < GROUP_MS);
+  const spoken = useRef(false);
 
   const refresh = useCallback(async () => {
     const get = (path: string) => fetch(`/api/twiggy/${path}`);
@@ -71,7 +78,12 @@ export default function ChatApp() {
   const { messages, sendMessage, status, error, stop, setMessages, regenerate } = useChat({
     messages: initial,
     transport: new DefaultChatTransport({ api: "/api/chat" }),
-    onFinish: () => void refresh(),
+    onFinish: ({ message }) => {
+      void refresh();
+      // Asked by voice, answered by voice.
+      if (spoken.current) speak(message.parts.map((p) => (p.type === "text" ? p.text : "")).join(" "));
+      spoken.current = false;
+    },
   });
   const busy = status === "submitted" || status === "streaming";
 
@@ -91,6 +103,18 @@ export default function ChatApp() {
     if (first) void sendMessage({ text: first });
   }, [state.profile, sendMessage]);
 
+  const city = state.profile?.city;
+  useEffect(() => {
+    if (!city) return;
+    void fetch("/api/ideas").then((r) => (r.ok ? r.json() : null)).then(setIdeas, () => {});
+  }, [city]);
+  // Friends change the cart from their own phones, so keep it fresh while a link is out.
+  useEffect(() => {
+    if (!sharing) return;
+    const timer = setInterval(() => { if (!document.hidden) void refresh(); }, 4000);
+    return () => clearInterval(timer);
+  }, [sharing, refresh]);
+
   // Order updates are pushed by the server while a delivery is under way.
   const liveId = isLive(state.order) ? state.order?.order_id : undefined;
   useEffect(() => {
@@ -104,8 +128,10 @@ export default function ChatApp() {
     return () => source.close();
   }, [liveId]);
 
-  const send = (value: string) => {
+  const send = (value: string, byVoice = false) => {
     if (busy || !value.trim()) return;
+    hush();
+    spoken.current = byVoice;
     setText("");
     void sendMessage({ text: value.trim() });
   };
@@ -115,6 +141,8 @@ export default function ChatApp() {
     await refresh();
     setChanging(false);
   };
+
+  const voice = useVoice((heard) => send(heard, true), setText);
 
   const lastId = messages.at(-1)?.id;
   const hasCart = !!state.cart?.items.length;
@@ -126,6 +154,7 @@ export default function ChatApp() {
       )}
       <h2 className="mb-2 font-display text-2xl">Cart</h2>
       <CartPanel cart={state.cart} busy={busy || changing} setQuantity={(dish_id, quantity) => void post("cart/items", { dish_id, quantity, mode: "set" })} />
+      {hasCart && <ShareCart onShared={() => { sessionStorage.setItem(GROUP, String(Date.now())); setSharing(true); }} />}
     </>
   );
 
@@ -156,7 +185,14 @@ export default function ChatApp() {
             <div className="grid h-full content-center justify-items-start gap-5">
               <LampArt className="w-24" />
               <h1 className="font-display text-4xl text-balance sm:text-5xl">What are you hungry for?</h1>
-              <div className="flex flex-wrap gap-2">{IDEAS.map((idea) => <button key={idea} className="btn-quiet" onClick={() => send(idea)}>{idea}</button>)}</div>
+              {ideas && (
+                <div>
+                  <p className="mb-3 text-ink-soft">{ideas.reason}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {[...ideas.ideas, ...(state.order ? ["My usual, please"] : [])].map((idea) => <button key={idea} className="btn-quiet" onClick={() => send(idea)}>{idea}</button>)}
+                  </div>
+                </div>
+              )}
             </div>
           )}
           <div className="grid gap-5">
@@ -186,7 +222,7 @@ export default function ChatApp() {
                       if (current) extra = <LiveStatus order={current} />;
                     }
                   }
-                  return <div key={i}><ToolStep part={part} onAsk={active ? send : undefined} />{extra}</div>;
+                  return <div key={i}><ToolStep part={part} onAsk={active ? (ask) => send(ask) : undefined} />{extra}</div>;
                 })}
               </div>
             ))}
@@ -199,11 +235,18 @@ export default function ChatApp() {
           </div>
           <div ref={end} className="h-4" />
         </div>
+        {voice.problem && <p role="alert" className="mb-2 text-sm">{voice.problem}</p>}
         <form onSubmit={(e) => { e.preventDefault(); send(text); }} className="flex items-end gap-2 rounded-3xl border-2 border-ink bg-surface p-1.5">
           <label htmlFor="message" className="sr-only">Message Genie</label>
           <textarea id="message" ref={input} rows={1} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(text); } }}
-            placeholder="Tell Genie what you'd like" className="field-sizing-content max-h-40 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-3 py-2 text-lg outline-none placeholder:text-ink-soft" />
+            placeholder={voice.listening ? "Listening…" : "Tell Genie what you'd like"} className="field-sizing-content max-h-40 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-3 py-2 text-lg outline-none placeholder:text-ink-soft" />
+          {voice.supported && !busy && (
+            <button type="button" onClick={voice.toggle} aria-pressed={voice.listening} aria-label={voice.listening ? "Stop listening" : "Talk to Genie"}
+              className={`grid size-11 shrink-0 place-items-center rounded-full border-2 ${voice.listening ? "animate-pulse border-action bg-action text-action-ink" : "border-line"}`}>
+              <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
+            </button>
+          )}
           {busy ? <button type="button" className="btn-quiet" onClick={() => void stop()}>Stop</button> : <button className="btn-main" disabled={!text.trim()}>Send</button>}
         </form>
       </main>

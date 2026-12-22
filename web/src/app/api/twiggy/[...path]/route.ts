@@ -5,7 +5,7 @@ import { SESSION_COOKIE, backend } from "@/lib/backend";
 const ALLOWED = [
   /^GET (profile|cart|orders)$/,
   /^PUT profile$/,
-  /^POST (cart\/items|mcp-token|orders\/[0-9a-f-]{36}\/cancel)$/,
+  /^POST (cart\/items|mcp-token|group|orders\/[0-9a-f-]{36}\/cancel)$/,
 ];
 
 async function forward(req: Request, { params }: RouteContext<"/api/twiggy/[...path]">) {

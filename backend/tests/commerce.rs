@@ -289,3 +289,46 @@ async fn limits_stated_for_one_request_only_tighten(pool: PgPool) {
         }
     }
 }
+
+#[sqlx::test]
+async fn friends_can_add_but_nothing_else(pool: PgPool) {
+    let app = app(&pool).await;
+    let host = user(&app, "veg", &["tree_nut"], "Bengaluru").await;
+    assert_eq!(code(&post(&app, &host, "/api/group", Value::Null).await), "CART_EMPTY");
+    add(&app, &host, "D0001", 1).await;
+    let id = preview(&app, &host).await;
+    let (status, link) = post(&app, &host, "/api/group", Value::Null).await;
+    assert_eq!(status, 201);
+    let path = format!("/api/group/{}", link["code"].as_str().unwrap());
+    let items = format!("{path}/items");
+
+    // Friends see only dishes that fit, and nothing about why the rest are missing.
+    let (_, view) = call(&app, "GET", &path, None, Value::Null).await;
+    for d in view["menu"].as_array().unwrap() {
+        assert_eq!(d["veg_type"], "veg");
+        assert!(!d["allergens"].as_array().unwrap().contains(&json!("tree_nut")));
+    }
+    for private in ["budget", "deliver_to", "address", "warnings"] {
+        assert!(view.get(private).is_none());
+    }
+    let friend_adds = |dish: &str| json!({"friend": "Riya", "dish_id": dish});
+    let (_, view) = call(&app, "POST", &items, None, friend_adds("D0005")).await;
+    assert_eq!(view["total"], 343 + 286);
+    assert_eq!(view["added"][0], json!({"friend": "Riya", "dish": "Idli Sambar", "quantity": 1}));
+    for blocked in ["D0002", "D0003"] {
+        let reply = call(&app, "POST", &items, None, friend_adds(blocked)).await;
+        assert_eq!(code(&reply), "NOT_IN_GROUP_MENU");
+        assert!(!reply.1.to_string().contains("allergic"));
+    }
+    let markup = json!({"friend": "<b>x</b>", "dish_id": "D0005"});
+    assert_eq!(call(&app, "POST", &items, None, markup).await.0, 400);
+
+    // The friend's change voids the preview the host saw earlier.
+    assert_eq!(code(&place(&app, &host, &id).await), "CART_CHANGED");
+    // The link is not a login.
+    let as_token = link["code"].as_str();
+    assert_eq!(call(&app, "GET", "/api/cart", as_token, Value::Null).await.0, 401);
+
+    sqlx::query("UPDATE group_links SET expires_at = now()").execute(&pool).await.unwrap();
+    assert_eq!(call(&app, "GET", &path, None, Value::Null).await.0, 404);
+}
