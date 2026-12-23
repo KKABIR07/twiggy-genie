@@ -74,10 +74,10 @@ export function Hero() {
             <p className="mt-6 max-w-lg text-lg text-ink-soft sm:text-xl">
               Tell Genie what you feel like. It finds a dish that fits your diet, allergies and budget, and orders only when you say yes.
             </p>
-            <form onSubmit={(e) => { e.preventDefault(); ask(text); }} className="mt-8 flex max-w-xl gap-2 rounded-xl border border-line bg-field-deep/80 p-2 backdrop-blur focus-within:border-action">
+            <form onSubmit={(e) => { e.preventDefault(); ask(text); }} className="mt-8 flex max-w-xl gap-2 max-sm:flex-col rounded-xl border border-line bg-field-deep/80 p-2 backdrop-blur focus-within:border-action">
               <label htmlFor="ask" className="sr-only">What do you feel like eating?</label>
               <input id="ask" ref={input} value={text} onChange={(e) => { setText(e.target.value); setHint(false); }} maxLength={500} autoComplete="off" aria-describedby="ask-hint"
-                placeholder="Spicy, under ₹300, no peanuts" className="min-w-0 flex-1 bg-transparent px-3 text-lg outline-none placeholder:text-ink-soft" />
+                placeholder="Spicy, under ₹300, no peanuts" className="min-w-0 flex-1 bg-transparent px-3 text-lg outline-none max-sm:min-h-11 max-sm:px-2 max-sm:text-base placeholder:text-ink-soft" />
               <button className="btn-main">Ask Genie</button>
             </form>
             <div className="mt-3 flex max-w-xl flex-wrap items-center gap-x-4 gap-y-2">

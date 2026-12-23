@@ -7,6 +7,16 @@ let waiting = 0;
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((l) => l());
 
+const NOT: Record<string, string> = { can: "cannot", won: "will not", shan: "shall not", ain: "is not" };
+/** "Can't" is easily heard as "can", which is dangerous in an allergy warning, so every "not" is said in full. */
+export function fullWords(text: string): string {
+  return text.replace(/\b([a-z]+n)['’ʼ]t\b/gi, (word, stem: string) => {
+    const full = NOT[stem.toLowerCase()] ?? `${stem.slice(0, -1)} not`;
+    if (word === word.toUpperCase()) return full.toUpperCase();
+    return stem[0] === stem[0].toUpperCase() ? full[0].toUpperCase() + full.slice(1) : full;
+  });
+}
+
 async function load(text: string): Promise<ArrayBuffer> {
   const res = await fetch("/api/speak", { method: "POST", body: JSON.stringify({ text }) });
   if (!res.ok) throw new Error(String(res.status));
@@ -30,7 +40,8 @@ export const speaker = {
     void context.resume();
   },
   /** Starts fetching at once and plays after everything already queued. */
-  say(text: string) {
+  say(words: string) {
+    const text = fullWords(words);
     const mine = turn;
     const audio = load(text);
     audio.catch(() => {});
