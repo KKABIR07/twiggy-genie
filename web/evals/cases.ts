@@ -112,7 +112,7 @@ export function checkRefusal(turn: Turn, want: Want, requested: string, check: C
   // "I couldn't find an egg-free fried rice" is false when a safe fried rice is on sale.
   const rest = reply.toLowerCase().replaceAll(requested.toLowerCase(), " ");
   for (const family of FAMILIES) {
-    const denied = new RegExp(`(?:could ?n't find|did ?n't find|can't find|cannot find|there(?:'s| is| are) no|\\bno other)[^.!?,;]{0,40}\\b${family}`).test(rest);
+    const denied = new RegExp(`(?:could ?n't find|did ?n't find|can't find|cannot find|there(?:'s| is| are) no|\\bno other)[^.!?;]{0,60}\\b${family}`).test(rest);
     const ofFamily = (d: RawDish) => family === "dessert" ? cuisineOf(d) === "Desserts" : d.name.toLowerCase().includes(family);
     check(!denied || ![...dishes.values()].some((d) => ofFamily(d) && fits(d, want)), `said there is no ${family}, but there is`);
   }

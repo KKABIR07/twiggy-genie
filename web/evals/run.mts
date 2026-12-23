@@ -81,7 +81,7 @@ if (!only.length) {
   const kept = results.map(({ turns, ...r }) => ({
     ...r, turns: turns.map((t) => ({ ...t, calls: t.calls.map((c) => ({ ...c, output: brief(c.output) })) })),
   }));
-  const body = JSON.stringify({ model, date, results: kept }, null, 1);
+  const body = JSON.stringify({ model, date, results: kept }, null, 1).replace(/cnf_[0-9a-f]+/g, "(hidden)");
   // Every full run is kept, so earlier failures stay on record.
   const time = new Date().toISOString().slice(11, 16).replace(":", "");
   writeFileSync(`evals/results/${date}-${time}-${model}.md`, report + "\n");
