@@ -136,3 +136,7 @@ Voice needs the engines in `voice/` and `speech/`. To use them locally, build bo
 ## Deploy
 
 `DEPLOY_KEY=<ssh key> ./scripts/deploy.sh` sends the commit on `origin/main` to the server, builds it with Docker Compose and checks its health. If it is not healthy, the previous release comes back by itself. Caddy handles HTTPS. The database is backed up nightly and before each deploy, on the same server. Setup, rollback and restore: [docs/OPERATIONS.md](docs/OPERATIONS.md).
+
+## Contact
+
+[info@masumkabirbiswas.com](mailto:info@masumkabirbiswas.com). The app itself sends no email: an email address is only a login name, so addresses are not verified and a forgotten password cannot be reset.

@@ -375,3 +375,13 @@ for (const width of [390, 320]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   });
 }
+
+test("the front page says how to reach us", { tag: "@mock" }, async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/");
+  const link = page.getByRole("contentinfo").getByRole("link", { name: "info@masumkabirbiswas.com" });
+  await link.scrollIntoViewIfNeeded();
+  await expect(link).toHaveAttribute("href", "mailto:info@masumkabirbiswas.com");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await page.screenshot({ path: "test-results/contact.png" });
+});
