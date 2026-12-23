@@ -4,6 +4,7 @@ import json
 import re
 import threading
 import wave
+from contextlib import contextmanager
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -15,13 +16,37 @@ from accent import phonemes
 VOICE = "hf_alpha"  # Indian woman
 SPEED = 1.05
 MAX_CHARS = 400
-engine = Kokoro("model.onnx", "voices.bin")
+# The website gives up after 15 seconds, so a request starts within 10 or not at all.
+MAX_WAIT = 10
+# One reply is several phrases, all asked for at once.
+MAX_WAITING = 16
 one_at_a_time = threading.Lock()
+places = threading.BoundedSemaphore(1 + MAX_WAITING)
+
+
+class Busy(Exception):
+    """Too many people are asking at once."""
+
+
+@contextmanager
+def turn():
+    """Waits for the engine, but never so long that the website has already given up."""
+    if not places.acquire(blocking=False):
+        raise Busy
+    try:
+        if not one_at_a_time.acquire(timeout=MAX_WAIT):
+            raise Busy
+        try:
+            yield
+        finally:
+            one_at_a_time.release()
+    finally:
+        places.release()
 
 
 @lru_cache(maxsize=200)
 def speak(text: str) -> bytes:
-    with one_at_a_time:
+    with turn():
         if re.search(r"[\u0980-\u09FF]", text):
             # Same Indian woman, given Bengali sounds.
             sounds = engine.tokenizer.phonemize(text, "bn")
@@ -66,8 +91,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, "text/plain", str(error).encode())
         try:
             self.reply(200, "audio/wav", speak(text))
-        except BrokenPipeError:
-            pass
+        except Busy:
+            self.reply(503, "text/plain", b"busy")
+        except ConnectionError:  # The website stopped listening.
+            self.close_connection = True
         except Exception as error:  # Keep serving; the site falls back to the browser's voice.
             print("speech failed:", repr(error))
             self.reply(500, "text/plain", b"speech failed")
@@ -77,11 +104,15 @@ class Handler(BaseHTTPRequestHandler):
 
 
 # Spoken often, so they are ready before anyone asks.
-for phrase in (
+COMMON = (
     "Let me look.", "One moment, checking.", "Let me see what's good.", "Shall I place the order?",
     "देख रही हूँ।", "एक मिनट, ढूँढ रही हूँ।", "अभी देखती हूँ।", "ऑर्डर कर दूँ?",
     "দেখছি।", "একটু দাঁড়ান, খুঁজছি।", "এখনই দেখছি।", "অর্ডার করে দেব?",
-):
-    speak(phrase)
-print("ready")
-ThreadingHTTPServer(("0.0.0.0", 8090), Handler).serve_forever()
+)
+
+if __name__ == "__main__":
+    engine = Kokoro("model.onnx", "voices.bin")
+    for phrase in COMMON:
+        speak(phrase)
+    print("ready")
+    ThreadingHTTPServer(("0.0.0.0", 8090), Handler).serve_forever()

@@ -29,8 +29,8 @@ One idea shapes the design: **the model may be wrong, so it is never the thing t
 
 | Risk | Enforced by |
 |---|---|
-| Allergen or diet | Backend, at add, preview and place. Allergies stated only in chat are added to every search and cart call by `guard.ts` |
-| Ordering without consent | Backend needs a confirmation id. Genie also needs a clear yes, typed after the user saw that preview |
+| Allergen or diet | Backend, at add, preview and place. Allergies stated only in chat are added by `guard.ts` to every search, cart and preview call, so one mentioned late still blocks a dish already in the cart. They are shown as chips the user can remove |
+| Ordering without consent | Backend needs a confirmation id. Genie also needs a clear yes, typed after the user saw that preview. A message counts only if nothing is left once yes words and fillers are removed, so "ok, make it two" gets a new preview |
 | More than ₹2,000 | The first `place_order` returns a new id. Genie cannot use an id created in the same turn, so a second reply is required |
 | Injected restaurant text | Descriptions are never returned by any tool or API. No tool can change the address |
 | Misheard voice | Speech becomes ordinary chat text the user can see, and goes through the same yes check. Silence and noise are dropped. The engine's spelling hint contains no yes, allergy or amount, because it sometimes repeats that hint |
@@ -54,13 +54,15 @@ Order status is calculated from `placed_at` instead of being updated by a worker
 - **The agent uses MCP even though it is our own.** Our site then tests the same path as outside clients.
 - **Stateless MCP.** No sessions, so a restart does not disconnect anyone.
 - **Search filters in memory.** A city has about 500 dishes. A much larger catalogue would need this in SQL.
+- **Limits per address as well as per user.** Guests are free to create, so a limit per user alone would let one script use up everyone's share of the model.
 - **Rate limits in memory.** Correct for one process; several would need a shared store.
-- **Chat history lives in the browser tab.** Tampering gains nothing, because ids are checked in the database for that user.
+- **Chat history lives in the browser tab.** Files, unfinished steps and very long histories are dropped. Tampering gains nothing, because ids are checked in the database for that user.
 
 ## Known limits
 
 - An outside MCP client can call `preview_order` and `place_order` back to back. The server enforces the steps, but it cannot see whether a person agreed. Only Genie can check that.
-- Yes and allergy detection use word lists in English, Hindi and Bengali. An unusual yes gets asked again; an unusual way of stating an allergy relies on the model, so the profile is the safe place for allergies.
+- Yes and allergy detection use word lists in English, Hindi and Bengali. An unusual yes gets asked again; an unusual way of stating an allergy relies on the model until it is on the list, so the profile is the safe place for allergies.
 - Everyone's travel time is measured from the city centre, because there is no geocoder.
+- People who share one internet address also share its chat limit (80 messages in 10 minutes).
 - `/api/eval/token` is open, as the contest requires. It is rate limited and creates only isolated test users.
 - Database backups are on the same server as the database.

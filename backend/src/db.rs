@@ -11,7 +11,8 @@ pub async fn connect(url: &str) -> Result<PgPool, Box<dyn std::error::Error + Se
         .acquire_timeout(Duration::from_secs(10))
         .connect(url)
         .await?;
-    sqlx::migrate!().run(&pool).await?;
+    // An older release must still start after a rollback, when the database has newer migrations.
+    sqlx::migrate!().set_ignore_missing(true).run(&pool).await?;
     Ok(pool)
 }
 

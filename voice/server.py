@@ -5,6 +5,7 @@ POST /hear?before=hi with a 16 kHz mono WAV returns {"language": "hi", "text": "
 """
 import io
 import json
+import os
 import subprocess
 import threading
 import time
@@ -12,6 +13,7 @@ import urllib.parse
 import urllib.request
 import uuid
 import wave
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
@@ -22,6 +24,9 @@ import sherpa_onnx
 THREADS = 4
 RATE = 16_000
 MAX_BYTES = 44 + RATE * 2 * 22
+# The website gives up after 20 seconds, so a request starts within 12 or not at all.
+MAX_WAIT = 12
+MAX_WAITING = 6
 # Close relatives that the language check confuses with the three we support.
 FAMILY = {"en": "en", "hi": "hi", "ur": "hi", "ne": "hi", "pa": "hi", "mr": "hi", "sa": "hi", "bn": "bn", "as": "bn"}
 # Nudges English spelling of dish names. Sometimes repeated by the model, so it must never
@@ -29,19 +34,32 @@ FAMILY = {"en": "en", "hi": "hi", "ur": "hi", "ne": "hi", "pa": "hi", "mr": "hi"
 ENGLISH_STYLE = "Looking at Indian food on Twiggy: paneer, biryani, dosa, thali, idli, curry."
 
 
+children: list[subprocess.Popen] = []
+
+
 def whisper(port: int, model: str) -> str:
-    subprocess.Popen(
+    child = subprocess.Popen(
         ["whisper-server", "--model", model, "--host", "127.0.0.1", "--port", str(port), "--threads", str(THREADS)],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
+    children.append(child)
     url = f"http://127.0.0.1:{port}"
     for _ in range(120):
+        if child.poll() is not None:
+            break
         try:
             urllib.request.urlopen(url, timeout=2).read()
             return url
         except OSError:
             time.sleep(0.25)
     raise RuntimeError(f"{model} did not start")
+
+
+def exit_with(child: subprocess.Popen) -> None:
+    """Without whisper nothing works, so stop everything and let Docker start afresh."""
+    code = child.wait()
+    print(f"whisper stopped with code {code}, exiting", flush=True)
+    os._exit(1)
 
 
 def ask_whisper(url: str, wav: bytes, **fields: str) -> dict:
@@ -52,18 +70,43 @@ def ask_whisper(url: str, wav: bytes, **fields: str) -> dict:
     parts.append(f"\r\n--{mark}--\r\n".encode())
     request = urllib.request.Request(
         url + "/inference", b"".join(parts), {"Content-Type": f"multipart/form-data; boundary={mark}"})
-    return json.load(urllib.request.urlopen(request, timeout=30))
+    return json.load(urllib.request.urlopen(request, timeout=15))
 
 
-TINY = whisper(8081, "/models/tiny.bin")
-SMALL = whisper(8082, "/models/small.bin")
-options = onnxruntime.SessionOptions()
-options.intra_op_num_threads = THREADS
-HINDI = onnx_asr.load_model("nemo-conformer-ctc", "/models/hi", quantization="int8", sess_options=options)
-BENGALI = sherpa_onnx.OnlineRecognizer.from_transducer(
-    tokens="/models/bn/tokens.txt", encoder="/models/bn/encoder.onnx", decoder="/models/bn/decoder.onnx",
-    joiner="/models/bn/joiner.onnx", num_threads=THREADS)
+def load() -> None:
+    global TINY, SMALL, HINDI, BENGALI
+    TINY = whisper(8081, "/models/tiny.bin")
+    SMALL = whisper(8082, "/models/small.bin")
+    options = onnxruntime.SessionOptions()
+    options.intra_op_num_threads = THREADS
+    HINDI = onnx_asr.load_model("nemo-conformer-ctc", "/models/hi", quantization="int8", sess_options=options)
+    BENGALI = sherpa_onnx.OnlineRecognizer.from_transducer(
+        tokens="/models/bn/tokens.txt", encoder="/models/bn/encoder.onnx", decoder="/models/bn/decoder.onnx",
+        joiner="/models/bn/joiner.onnx", num_threads=THREADS)
+
+
 one_at_a_time = threading.Lock()
+places = threading.BoundedSemaphore(1 + MAX_WAITING)
+
+
+class Busy(Exception):
+    """Too many people are asking at once."""
+
+
+@contextmanager
+def turn():
+    """Waits for the engine, but never so long that the website has already given up."""
+    if not places.acquire(blocking=False):
+        raise Busy
+    try:
+        if not one_at_a_time.acquire(timeout=MAX_WAIT):
+            raise Busy
+        try:
+            yield
+        finally:
+            one_at_a_time.release()
+    finally:
+        places.release()
 
 
 def language_of(wav: bytes, seconds: float, before: str) -> str:
@@ -86,7 +129,7 @@ def hear(wav: bytes, before: str) -> dict:
     seconds = len(samples) / RATE
     if seconds < 0.2:
         return {"language": before or "en", "text": ""}
-    with one_at_a_time:
+    with turn():
         language = language_of(wav, seconds, before)
         if language == "hi":
             text = HINDI.recognize(samples, sample_rate=RATE)
@@ -117,7 +160,10 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self) -> None:
-        self.reply(200, {"status": "ok"})
+        if all(child.poll() is None for child in children):
+            self.reply(200, {"status": "ok"})
+        else:
+            self.reply(503, {"status": "whisper stopped"})
 
     def do_POST(self) -> None:
         url = urllib.parse.urlparse(self.path)
@@ -130,6 +176,10 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, hear(self.rfile.read(length), before))
         except (ValueError, wave.Error, EOFError) as error:
             self.reply(400, {"error": str(error)})
+        except Busy:
+            self.reply(503, {"error": "busy"})
+        except ConnectionError:  # The website stopped listening, or whisper died and we are about to exit.
+            self.close_connection = True
         except Exception as error:  # Keep serving; the site asks the user to type instead.
             print("could not transcribe:", repr(error))
             self.reply(500, {"error": "failed"})
@@ -138,5 +188,9 @@ class Handler(BaseHTTPRequestHandler):
         """What people say is personal, so nothing about it is logged."""
 
 
-print("ready")
-ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+if __name__ == "__main__":
+    load()
+    for whisper_server in children:
+        threading.Thread(target=exit_with, args=(whisper_server,), daemon=True).start()
+    print("ready")
+    ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()

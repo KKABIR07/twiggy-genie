@@ -1,12 +1,22 @@
 # Production. Caddy on the host is the only public entry point.
+# Started by remote.sh, which sets RELEASE to the commit being run.
 name: twiggy-genie
 x-logging: &logging
   driver: json-file
   options: { max-size: "10m", max-file: "3" }
+# None of our own images run as root or need any special right.
+x-locked: &locked
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  logging: *logging
 services:
   db:
-    image: postgres:17-alpine
+    # Stay on major version 17: another one cannot read the existing volume.
+    image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     restart: unless-stopped
+    # Starts as root to set up its folder, so it keeps the usual capabilities.
+    security_opt: ["no-new-privileges:true"]
     environment:
       POSTGRES_USER: twiggy
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?missing}
@@ -20,19 +30,26 @@ services:
     mem_limit: 1g
     logging: *logging
   api:
+    <<: *locked
+    image: twiggy-genie-api:${RELEASE:?set by remote.sh}
     build: ../backend
-    restart: unless-stopped
     depends_on: { db: { condition: service_healthy } }
     environment:
       APP_ENV: PROD
       PROD_DATABASE_URL: postgres://twiggy:${POSTGRES_PASSWORD}@db:5432/twiggy
       PROD_API_ADDR: 0.0.0.0:3201
     ports: ["127.0.0.1:3201:3201"]
+    healthcheck:
+      # The image has no curl, but bash can speak enough HTTP.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3201 && printf 'GET /health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
     mem_limit: 512m
-    logging: *logging
   web:
+    <<: *locked
+    image: twiggy-genie-web:${RELEASE:?set by remote.sh}
     build: ../web
-    restart: unless-stopped
     depends_on: [api, voice, speech]
     environment:
       BACKEND_URL: http://api:3201
@@ -40,20 +57,32 @@ services:
       SPEECH_URL: http://speech:8090
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     ports: ["127.0.0.1:3200:3200"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3200/').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
     mem_limit: 1g
-    logging: *logging
   voice:
+    <<: *locked
+    image: twiggy-genie-voice:${RELEASE:?set by remote.sh}
     build: ../voice
-    restart: unless-stopped
+    healthcheck: &python-health
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 120s
     # The server also runs other sites, so the engine may not take every core.
     cpus: 4
     mem_limit: 2500m
-    logging: *logging
   speech:
+    <<: *locked
+    image: twiggy-genie-speech:${RELEASE:?set by remote.sh}
     build: ../speech
-    restart: unless-stopped
+    healthcheck:
+      <<: *python-health
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8090/', timeout=4)"]
     cpus: 3.5
     mem_limit: 1500m
-    logging: *logging
 volumes:
   db-data:
