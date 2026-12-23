@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import type { Order, Profile } from "@/lib/types";
+import { announceOrders } from "@/lib/notices";
+import type { Feedback, Order, Profile } from "@/lib/types";
 import { DishPhoto } from "./DishPhoto";
+import { FeedbackForm } from "./FeedbackForm";
 import { KeepOrders } from "./KeepOrders";
 import { LampArt } from "./LampArt";
 import { stageLabel } from "./OrderCards";
@@ -14,14 +16,17 @@ const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "nume
 /** Every order of this visitor, guest or not, with its number and receipt. */
 export default function OrdersApp() {
   const router = useRouter();
-  const [data, setData] = useState<{ profile: Profile; orders: Order[] } | null>(null);
+  const [data, setData] = useState<{ profile: Profile; orders: Order[]; feedback: Feedback[] } | null>(null);
   const [failed, setFailed] = useState(false);
+  const [rating, setRating] = useState<string | null>(null);
   const load = useCallback(async () => {
     try {
-      const [profile, orders] = await Promise.all([fetch("/api/twiggy/profile"), fetch("/api/twiggy/orders")]);
+      const [profile, orders, feedback] = await Promise.all([fetch("/api/twiggy/profile"), fetch("/api/twiggy/orders"), fetch("/api/twiggy/feedback")]);
       if (profile.status === 401) return router.replace("/start?next=/orders");
-      if (!profile.ok || !orders.ok) return setFailed(true);
-      setData({ profile: await profile.json(), orders: await orders.json() });
+      if (!profile.ok || !orders.ok || !feedback.ok) return setFailed(true);
+      const all: Order[] = await orders.json();
+      setData({ profile: await profile.json(), orders: all, feedback: await feedback.json() });
+      announceOrders({ orders: all });
       setFailed(false);
     } catch {
       setFailed(true);
@@ -46,7 +51,9 @@ export default function OrdersApp() {
         {data?.profile.guest && data.orders.length > 0 && <KeepOrders onKept={() => void load()} />}
         {data?.orders.length === 0 && <p className="text-lg text-ink-soft">No orders yet. Ask Genie for something and it will show up here.</p>}
         <ul className="grid gap-4">
-          {data?.orders.map((o) => (
+          {data?.orders.map((o) => {
+            const given = data.feedback.find((f) => f.order_id === o.order_id);
+            return (
             <li key={o.order_id} className="flex flex-wrap items-center gap-4 rounded-2xl bg-surface p-4">
               <DishPhoto name={o.items[0]?.name ?? ""} className="size-20 rounded-xl" />
               <div className="min-w-48 flex-1">
@@ -59,8 +66,16 @@ export default function OrdersApp() {
                 <p className={`text-sm ${o.status === "CANCELLED" ? "text-nonveg" : "text-veg"}`}>{stageLabel(o.status)}</p>
               </div>
               <Link href={`/order/${o.order_id}`} className="btn-quiet">{o.status === "DELIVERED" || o.status === "CANCELLED" ? "Receipt" : "Track"}</Link>
+              {o.status === "DELIVERED" && (
+                <div className="w-full border-t border-line pt-3">
+                  {rating === o.order_id
+                    ? <FeedbackForm orderId={o.order_id} given={given} onSaved={() => { setRating(null); void load(); }} />
+                    : <button className="min-h-11 underline underline-offset-4" onClick={() => setRating(o.order_id)}>{given ? `You gave ${given.stars} of 5 stars. Change` : "Rate this order"}</button>}
+                </div>
+              )}
             </li>
-          ))}
+            );
+          })}
         </ul>
       </main>
     </div>

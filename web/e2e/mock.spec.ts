@@ -33,7 +33,7 @@ const preview = result("preview_order", { confirmation_id: "c1", expires_at: "20
 
 /** Answers the page's own requests, and hands the test control over Genie's replies. */
 async function mock(page: Page) {
-  const world = { orders: [] as unknown[], cart: cart(0) as unknown, session: true, chats: [] as ChatBody[], posts: [] as { path: string; body: unknown }[], refuse: "" };
+  const world = { orders: [] as unknown[], feedback: [] as unknown[], reads: [] as string[], cart: cart(0) as unknown, session: true, chats: [] as ChatBody[], posts: [] as { path: string; body: unknown }[], refuse: "" };
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname.replace("/api/", "");
@@ -50,10 +50,12 @@ async function mock(page: Page) {
       world.posts.push({ path, body: request.postDataJSON() });
       return world.refuse ? route.fulfill({ status: 409, json: { error: { code: "REFUSED", message: world.refuse } } }) : route.fulfill({ json: {} });
     }
+    world.reads.push(path);
     if (!world.session) return route.fulfill({ status: 401, json: {} });
     if (path === "twiggy/profile") return route.fulfill({ json: { diet: "nonveg", allergens: [], unverified_allergens: [], city: "Pune", address_line: "", budget: 500, guest: true } });
     if (path === "twiggy/cart") return route.fulfill({ json: world.cart });
     if (path === "twiggy/orders") return route.fulfill({ json: world.orders });
+    if (path === "twiggy/feedback") return route.fulfill({ json: world.feedback });
     return route.fulfill({ status: 404, json: { error: { message: `Not mocked: ${path}` } } });
   });
   // A routed answer arrives all at once, so replies that stop half way are streamed from inside the page.
@@ -384,4 +386,104 @@ test("the front page says how to reach us", { tag: "@mock" }, async ({ page }) =
   await expect(link).toHaveAttribute("href", "mailto:info@masumkabirbiswas.com");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   await page.screenshot({ path: "test-results/contact.png" });
+});
+
+const arrived = (n: number, minutesAgo = 1) => {
+  const at = new Date(Date.now() - minutesAgo * 60_000).toISOString();
+  return { ...order(n, "DELIVERED"), placed_at: at, history: [{ status: "DELIVERED", at }] };
+};
+const notice = (page: Page) => page.getByTestId("order-notice");
+
+test("a placed order is announced, and its delivery asks for feedback once", { tag: "@mock" }, async ({ page }) => {
+  const { world } = await mock(page);
+  world.orders = [order(1)];
+  await openChat(page);
+  await expect(notice(page)).toContainText("Your order is in");
+  world.orders = [arrived(1)];
+  await expect(notice(page)).toContainText("Your food is here", { timeout: 15_000 });
+
+  const send = notice(page).getByRole("button", { name: "Send feedback" });
+  await send.click();
+  await expect(notice(page).getByRole("alert")).toContainText("Choose from one to five stars");
+  // The stars are ordinary radio buttons, so the keyboard works.
+  await notice(page).getByRole("radio", { name: "3 stars, Fine" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(notice(page).getByRole("radio", { name: "4 stars, Good" })).toBeChecked();
+  await notice(page).getByLabel("Anything to add?").fill("Hot and quick");
+
+  world.refuse = "Try later.";
+  await send.click();
+  await expect(notice(page).getByRole("alert")).toHaveText("Try later.");
+  await expect(notice(page).getByLabel("Anything to add?")).toHaveValue("Hot and quick");
+  world.refuse = "";
+  await send.click();
+  await expect(page.getByTestId("order-thanks")).toBeVisible();
+  expect(world.posts.at(-1)).toEqual({ path: `twiggy/orders/${order(1).order_id}/feedback`, body: { stars: 4, comment: "Hot and quick" } });
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Everything, Pune" })).toBeVisible();
+  await page.waitForTimeout(1000);
+  await expect(notice(page)).toHaveCount(0);
+});
+
+test("someone who left hears of the delivery on the front page, on a phone", { tag: "@mock" }, async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const { world } = await mock(page);
+  await page.goto("/");
+  await page.waitForTimeout(1000);
+  expect(world.reads).toEqual([]);
+
+  world.orders = [order(1)];
+  await page.goto("/orders");
+  await expect(notice(page)).toContainText("Your order is in");
+  world.orders = [arrived(1)];
+  await page.goto("/");
+  await expect(notice(page)).toContainText("Your food is here");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await notice(page).getByRole("button", { name: "Send feedback" }).scrollIntoViewIfNeeded();
+  await expect(notice(page).getByRole("button", { name: "Send feedback" })).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: "test-results/notice-phone.png" });
+  await notice(page).getByRole("button", { name: "Close" }).click();
+  await expect(notice(page)).toHaveCount(0);
+  await page.reload();
+  await page.waitForTimeout(1000);
+  await expect(notice(page)).toHaveCount(0);
+});
+
+test("an order rated on another device is not asked about", { tag: "@mock" }, async ({ page }) => {
+  const { world } = await mock(page);
+  world.orders = [arrived(1)];
+  world.feedback = [{ order_id: order(1).order_id, stars: 2, comment: "Cold" }];
+  await page.goto("/orders");
+  await page.getByRole("button", { name: "You gave 2 of 5 stars. Change" }).click();
+  await expect(page.getByLabel("Anything to add?")).toHaveValue("Cold");
+  await expect(page.getByRole("radio", { name: "2 stars, Not great" })).toBeChecked();
+  await expect(notice(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Update feedback" }).click();
+  await expect.poll(() => world.posts.length).toBe(1);
+});
+
+test("alerts are asked for only on a tap, and reach a hidden tab", { tag: "@mock" }, async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { alerts: string[]; asked: number };
+    w.alerts = [];
+    w.asked = 0;
+    class Fake {
+      static permission = "default";
+      static requestPermission = async () => { w.asked++; return (Fake.permission = "granted"); };
+      onclick = null;
+      constructor(title: string) { w.alerts.push(title); }
+    }
+    Object.defineProperty(window, "Notification", { value: Fake });
+  });
+  const read = () => page.evaluate(() => { const w = window as unknown as { alerts: string[]; asked: number }; return { alerts: w.alerts, asked: w.asked }; });
+  const { world } = await mock(page);
+  world.orders = [order(1)];
+  await openChat(page);
+  await expect(notice(page)).toBeVisible();
+  expect(await read()).toEqual({ alerts: [], asked: 0 });
+  await notice(page).getByRole("button", { name: "Alert me when it arrives" }).click();
+  await expect(notice(page)).toContainText("Keep a Twiggy tab open");
+  await page.evaluate(() => Object.defineProperty(document, "hidden", { value: true, configurable: true }));
+  world.orders = [arrived(1)];
+  await expect.poll(read, { timeout: 15_000 }).toEqual({ alerts: ["Your food is here"], asked: 1 });
 });

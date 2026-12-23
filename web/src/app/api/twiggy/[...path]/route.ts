@@ -3,9 +3,9 @@ import { SESSION_COOKIE, backend } from "@/lib/backend";
 
 /** The only backend calls the page may make itself. Orders are placed through Genie. */
 const ALLOWED = [
-  /^GET (profile|cart|orders)$/,
+  /^GET (profile|cart|orders|feedback)$/,
   /^PUT profile$/,
-  /^POST (cart\/items|mcp-token|group|orders\/[0-9a-f-]{36}\/cancel)$/,
+  /^POST (cart\/items|mcp-token|group|orders\/[0-9a-f-]{36}\/(cancel|feedback))$/,
 ];
 
 async function forward(req: Request, { params }: RouteContext<"/api/twiggy/[...path]">) {

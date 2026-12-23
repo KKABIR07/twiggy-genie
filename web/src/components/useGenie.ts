@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { statedLimits, textOf, type Limits } from "@/lib/guard";
 import { mergeLimits, NO_LIMITS, placedOrder, recentMessages, withoutUnfinished } from "@/lib/history";
 import { isGoodbye, languageOf, searchingPhrase, type Language } from "@/lib/language";
+import { announceOrders } from "@/lib/notices";
 import { speaker } from "@/lib/speaker";
 import { takePhrases } from "@/lib/speech";
 import type { Cart, Order, Profile } from "@/lib/types";
@@ -78,6 +79,7 @@ export function useGenie() {
       const [p, c, o]: [Profile, Cart, Order[]] = await Promise.all([profile.json(), cart.json(), orders.json()]);
       setState({ profile: p, cart: c, orders: o });
       setSession("ready");
+      announceOrders({ orders: o });
       return o;
     } catch {
       // Keeps what is on screen; the next message refreshes again.
@@ -155,7 +157,10 @@ export function useGenie() {
     const source = new EventSource("/api/track");
     source.onmessage = (e) => {
       const latest = JSON.parse(e.data) as Order | null;
-      if (latest) setState((s) => ({ ...s, orders: [latest, ...s.orders.filter((o) => o.order_id !== latest.order_id)] }));
+      if (latest) {
+        setState((s) => ({ ...s, orders: [latest, ...s.orders.filter((o) => o.order_id !== latest.order_id)] }));
+        announceOrders({ orders: [latest], one: true });
+      }
       if (!isLive(latest)) source.close();
     };
     return () => source.close();
@@ -264,6 +269,7 @@ export function useGenie() {
     unsaved.current = null;
     sessionStorage.removeItem(HISTORY);
     sessionStorage.removeItem(LIMITS);
+    announceOrders({ orders: [] });
   };
 
   return {
