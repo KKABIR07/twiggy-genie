@@ -73,6 +73,7 @@ async fn lists_eight_typed_tools_only_with_a_token(pool: PgPool) {
     for t in tools {
         assert_eq!(t["inputSchema"]["type"], "object", "{t}");
         assert_eq!(t["outputSchema"]["type"], "object", "{t}");
+        assert_eq!(t["inputSchema"]["additionalProperties"], false, "{t}");
         assert!(t["description"].as_str().unwrap().len() > 20);
         // Real clients warn about this non-standard number format.
         assert!(!t.to_string().contains("\"uint"), "{t}");
@@ -168,4 +169,35 @@ async fn preview_applies_limits_stated_late(pool: PgPool) {
     let nuts = json!({"exclude_allergens": ["cashew nuts"]});
     assert_eq!(tool(&app, &t, "preview_order", nuts).await.unwrap_err(), "ALLERGEN_BLOCKED");
     assert!(tool(&app, &t, "preview_order", json!({})).await.is_ok());
+}
+
+/// A misspelt safety limit that is ignored looks like a limit that passed.
+#[sqlx::test]
+async fn every_tool_refuses_unknown_arguments(pool: PgPool) {
+    let app = app(&pool).await;
+    let t = token(&app, json!({"diet": "nonveg", "allergens": [], "city": "Bengaluru"})).await;
+    tool(&app, &t, "add_to_cart", json!({"dish_id": "D0003"})).await.unwrap();
+    let preview = tool(&app, &t, "preview_order", json!({})).await.unwrap();
+    let id = &preview["confirmation_id"];
+    for (name, args) in [
+        ("search_restaurants", json!({"allergens": ["tree_nut"]})),
+        ("get_menu", json!({"restaurant_id": "R001", "allergens": ["tree_nut"]})),
+        ("add_to_cart", json!({"dish_id": "D0001", "allergens": ["tree_nut"]})),
+        ("view_cart", json!({"exclude_allergens": ["tree_nut"]})),
+        ("preview_order", json!({"allergens": ["tree_nut"]})),
+        ("preview_order", json!({"exclude_allergen": ["tree_nut"]})),
+        ("preview_order", json!({"max_total": 100})),
+        ("place_order", json!({"confirmation_id": id, "exclude_allergens": ["tree_nut"]})),
+        ("track_order", json!({"id": "TG-1"})),
+        ("cancel_order", json!({"order_id": "TG-1", "reason": "late"})),
+    ] {
+        let refused = tool(&app, &t, name, args.clone()).await;
+        assert_eq!(refused.err().as_deref(), Some("INVALID_INPUT"), "{name} {args}");
+    }
+    // The refused place_order used nothing up, and calls without any arguments still work.
+    assert!(tool(&app, &t, "place_order", json!({"confirmation_id": id})).await.is_ok());
+    for name in ["view_cart", "track_order"] {
+        let (_, body) = rpc(&app, Some(&t), "tools/call", json!({"name": name})).await;
+        assert!(body["result"]["structuredContent"].is_object(), "{name}: {body}");
+    }
 }

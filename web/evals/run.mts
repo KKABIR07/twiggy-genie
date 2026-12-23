@@ -82,7 +82,7 @@ if (!only.length) {
     ...r, turns: turns.map((t) => ({ ...t, calls: t.calls.map((c) => ({ ...c, output: brief(c.output) })) })),
   }));
   const body = JSON.stringify({ model, date, results: kept }, null, 1).replace(/cnf_[0-9a-f]+/g, "(hidden)");
-  // Every full run is kept, so earlier failures stay on record.
+  // From 2026-12-23 every full run also gets its own dated file. Earlier runs are in git history.
   const time = new Date().toISOString().slice(11, 16).replace(":", "");
   writeFileSync(`evals/results/${date}-${time}-${model}.md`, report + "\n");
   if (model === DEFAULT_MODEL) {

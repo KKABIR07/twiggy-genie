@@ -225,11 +225,14 @@ enum Sentence {
 
 /// Some clients put the whole request in `query`: "something spicy under 300".
 fn read_sentence(input: &SearchInput) -> Sentence {
-    const FILLER: [&str; 36] = [
+    const FILLER: [&str; 41] = [
         "a",
+        "am",
         "an",
         "and",
         "any",
+        "arrive",
+        "arriving",
         "best",
         "can",
         "deliver",
@@ -244,7 +247,9 @@ fn read_sentence(input: &SearchInput) -> Sentence {
         "i",
         "in",
         "item",
+        "ll",
         "lunch",
+        "m",
         "dinner",
         "meal",
         "me",
@@ -362,12 +367,19 @@ pub async fn search(
     let query = words(input.query.as_deref().unwrap_or_default());
     let (mut limits, mut found) = find(&profile, &input, &query, &restaurants, &dishes)?;
     let mut notes = Vec::new();
+    let mut searched = true;
     if found.total + found.hidden + found.closed == 0 {
         match read_sentence(&input) {
             Sentence::Plain => {}
-            Sentence::StatesAllergy => notes.push(
-                "Search text matches names only. Put allergies in exclude_allergens.".to_string(),
-            ),
+            Sentence::StatesAllergy => {
+                searched = false;
+                notes.push(
+                    "Not searched: the text seems to rule something out, and search text is not \
+                     used for safety. Search again with allergies in exclude_allergens and only a \
+                     dish or restaurant name in query."
+                        .to_string(),
+                );
+            }
             Sentence::Filters(filters, query, meaning) => {
                 (limits, found) = find(&profile, &filters, &query, &restaurants, &dishes)?;
                 notes.push(format!("Read the search text as {meaning}."));
@@ -375,7 +387,7 @@ pub async fn search(
         }
     }
     let Found { results, total, hidden, closed } = found;
-    if total == 0 {
+    if total == 0 && searched {
         let mut cuisines: Vec<&str> = restaurants
             .iter()
             .filter(|r| {
@@ -854,7 +866,7 @@ async fn new_confirmation(
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct PreviewInput {
     /// Stricter diet the user stated for this order: veg, jain or eggetarian.
     pub diet: Option<String>,

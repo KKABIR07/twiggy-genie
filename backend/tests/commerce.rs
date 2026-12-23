@@ -406,4 +406,17 @@ async fn sentences_in_the_query_become_filters(pool: PgPool) {
     assert!(dishes(&nuts).is_empty());
     assert!(nuts["note"].as_str().unwrap().contains("exclude_allergens"), "{nuts}");
     assert!(dishes(&search("Spice House 7").await).is_empty());
+    // The brief's own example, first whole and then without the allergy.
+    let whole =
+        "order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian";
+    let refused = search(whole).await;
+    assert!(dishes(&refused).is_empty());
+    let note = refused["note"].as_str().unwrap();
+    assert!(note.contains("exclude_allergens") && !note.contains("Nothing orderable"), "{note}");
+    let brief = search(&whole.replace("no peanuts, ", "")).await;
+    assert!(!dishes(&brief).is_empty(), "{brief}");
+    for d in dishes(&brief) {
+        assert!(d["spice_level"].as_i64() >= Some(3) && d["price"].as_i64() <= Some(300), "{d}");
+        assert!(d["veg_type"] == "veg" && d["eta_minutes"].as_i64() <= Some(30), "{d}");
+    }
 }
