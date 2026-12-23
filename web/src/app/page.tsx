@@ -76,6 +76,9 @@ export default function Home() {
       </section>
       <footer className="border-t border-line px-5 py-8 text-center text-sm text-ink-soft">
         A contest demo. Restaurants, prices and deliveries are simulated. Food pictures are AI-generated and show the kind of dish, not the exact plate.
+        <p className="mt-2">
+          Questions or problems? <a href="mailto:info@masumkabirbiswas.com" className="inline-block py-1 font-semibold underline underline-offset-4">info@masumkabirbiswas.com</a>
+        </p>
       </footer>
     </>
   );

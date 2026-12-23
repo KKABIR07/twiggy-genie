@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import type { Order } from "@/lib/types";
+import type { Feedback, Order } from "@/lib/types";
+import { FeedbackForm } from "./FeedbackForm";
 import { LampArt } from "./LampArt";
 import { stageLabel, Timeline } from "./OrderCards";
 
@@ -36,6 +37,20 @@ export default function ReceiptApp() {
     const timer = setInterval(() => { if (!document.hidden) void load(); }, 4000);
     return () => clearInterval(timer);
   }, [id, over]);
+
+  // Only the person who ordered may rate it, and this page also opens for people with the link.
+  const delivered = receipt?.status === "DELIVERED";
+  const [rate, setRate] = useState<{ given?: Feedback; sent?: boolean } | null>(null);
+  useEffect(() => {
+    if (!delivered) return;
+    const load = async () => {
+      const orders = await fetch("/api/twiggy/orders");
+      if (!orders.ok || !((await orders.json()) as Order[]).some((o) => o.order_id === id)) return;
+      const feedback = await fetch("/api/twiggy/feedback");
+      if (feedback.ok) setRate({ given: ((await feedback.json()) as Feedback[]).find((f) => f.order_id === id) });
+    };
+    void load().catch(() => {});
+  }, [id, delivered]);
 
   return (
     <div className="mx-auto max-w-2xl px-4 pb-16">
@@ -71,6 +86,11 @@ export default function ReceiptApp() {
               <button className="btn-quiet" onClick={() => void navigator.clipboard.writeText(location.href).then(() => setNote("Link copied. It opens on any device."), () => setNote("Copy the address from your browser to keep this receipt."))}>Copy receipt link</button>
               {note && <span role="status" className="text-ink-soft">{note}</span>}
             </div>
+            {rate && (
+              <section aria-label="Your feedback" className="no-print mt-6 rounded-2xl bg-surface p-6">
+                {rate.sent ? <p role="status" className="text-lg">Thank you for your feedback.</p> : <FeedbackForm orderId={id} given={rate.given} onSaved={(given) => setRate({ given, sent: true })} />}
+              </section>
+            )}
           </>
         )}
       </main>

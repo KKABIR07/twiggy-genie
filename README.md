@@ -98,6 +98,7 @@ How to read these numbers:
 - **Voice conversation** in English, Hindi and Bengali, on the front page and in the chat. Everything runs on our own server: a tiny Whisper recognises the language, then a specialist writes it down (Whisper for English, AI4Bharat IndicConformer for Hindi, a Zipformer for Bengali), and Kokoro answers with an Indian woman's voice in the same language. It works in any modern browser and nothing is sent to a third party. Genie speaks each phrase as soon as it is written, then listens for the reply.
 - **Hindi, Hinglish and Bengali**, typed or spoken. Allergies, budgets and "yes" are recognised in code in each of them.
 - **Receipts and order history.** Every order has a number such as TG-100123, live tracking and a printable receipt at a private link that opens on any device. Guests can add an email later and keep their orders.
+- **Order notices and feedback.** Every page tells you when your order is placed and when it arrives, then asks for one to five stars and an optional comment. On a computer you can also turn on browser alerts, which need a Twiggy tab open. Comments are never sent to an AI client.
 - **Picture menu.** Ask to see dishes and Genie shows numbered photo cards with a plain description of each. Tap one, or say "number two".
 - **Group orders:** friends add dishes from a shared link without an account. The host's diet and allergy rules cover the whole cart, and only the host can order.
 - **Suggestions** from the time of day and live weather (Open-Meteo).
@@ -136,3 +137,7 @@ Voice needs the engines in `voice/` and `speech/`. To use them locally, build bo
 ## Deploy
 
 `DEPLOY_KEY=<ssh key> ./scripts/deploy.sh` sends the commit on `origin/main` to the server, builds it with Docker Compose and checks its health. If it is not healthy, the previous release comes back by itself. Caddy handles HTTPS. The database is backed up nightly and before each deploy, on the same server. Setup, rollback and restore: [docs/OPERATIONS.md](docs/OPERATIONS.md).
+
+## Contact
+
+[info@masumkabirbiswas.com](mailto:info@masumkabirbiswas.com). The app itself sends no email: an email address is only a login name, so addresses are not verified and a forgotten password cannot be reset.

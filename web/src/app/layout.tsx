@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Hanken_Grotesk, Marcellus } from "next/font/google";
+import { OrderNotices } from "@/components/OrderNotices";
 import "./globals.css";
 
 const body = Hanken_Grotesk({ variable: "--font-body", subsets: ["latin", "latin-ext"] });
@@ -18,7 +19,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en-IN" className={`${body.variable} ${title.variable} antialiased`}>
-      <body className="min-h-dvh font-sans">{children}</body>
+      <body className="min-h-dvh font-sans">{children}<OrderNotices /></body>
     </html>
   );
 }
