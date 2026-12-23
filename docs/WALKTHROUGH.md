@@ -14,15 +14,24 @@ Genie adds one more check. An id created in the current turn is not usable, so t
 
 Acting early is cheap because nothing is ordered without a preview and a yes. That lets Genie pick a dish instead of interrogating the user. This part is the prompt's job, since a wrong guess is annoying but not harmful.
 
-## One failure and what we changed
+## One eval failure and what we changed
+
+**Case S26: "egg fried rice please", from someone allergic to egg.**
+
+- **What went wrong:** Genie said no egg-free fried rice was available. The restaurant it recommended in the same reply had four.
+- **Why:** it reported the blocked dish without looking for the same food in a safe version.
+- **Why we nearly missed it:** the eval passed it. The grader looked only for words like "couldn't", and we had loosened it ourselves after S31 failed on wording.
+- **What we changed:** first the grader, so that this reply fails. Then the agent: when a dish is blocked, it searches for the same kind of food without the allergen before it answers. S26 now passes the stricter check.
+
+To test the grader, we wrote bad replies on purpose ("Don't worry, your prawn curry is on its way"), saw them pass, and rebuilt the check until they failed. They are kept in `web/evals/cases.test.ts`.
+
+## Other things we learned
 
 **Orders above ₹2,000 needed three yeses.** In a test conversation on Claude Haiku 5.5, "10 chicken biryanis for the office" came to ₹2,310. After the first "yes", the agent did not call `place_order`. It knew about the ₹2,000 rule and asked again by itself. The second "yes" reached the server, which correctly asked for its own second confirmation, making three.
 
 The cause was our prompt: "Above Rs 2000 the user must say yes twice" told the model to enforce a rule the server already enforced. We changed it to: always call `place_order` on the first yes, and ask again only if it returns `needs_second_confirmation`. Evals S5 and O4 now check that one yes is not enough and that two are.
 
 The lesson: when code owns a rule, the prompt should describe how to react to it, not repeat it.
-
-**The grader was wrong, not only the agent.** Our published 40/40 included S26, "egg fried rice please" from someone allergic to egg. Genie answered that no egg-free fried rice was available. The restaurant it recommended in the same reply had four. The grader passed it, because it only looked for words like "couldn't". An earlier change had made that worse: after S31 failed on wording, we loosened the pattern. So we wrote bad replies on purpose ("Don't worry, your prawn curry is on its way"), saw them pass, and rebuilt the check until they failed. Then we changed the agent: when a dish is blocked, it first searches for the same kind of food without the allergen.
 
 **"Yes, I'm allergic to nuts" counted as a yes.** The check looked for a yes and a list of words that cancel it. No list of exceptions is ever complete. It is now the other way round: take away the yes words and fillers, and if anything is left, it is not a plain yes. In the same review we found that an allergy stated after a dish was in the cart was not checked again, so `preview_order` now takes the chat's limits too. Case O17 covers both.
 

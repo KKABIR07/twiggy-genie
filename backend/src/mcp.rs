@@ -111,7 +111,13 @@ impl<T> Args<T> {
     }
 }
 
+/// For tools without arguments, so that a limit passed to one is refused and not ignored.
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct NoInput {}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct MenuInput {
     /// Restaurant id such as R001.
     #[serde(alias = "id")]
@@ -119,12 +125,14 @@ struct MenuInput {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct PlaceInput {
     /// The id returned by preview_order, used after the user has said yes.
     confirmation_id: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct TrackInput {
     /// Order id or number such as TG-100123. Leave out to track the latest order.
     #[serde(default)]
@@ -132,6 +140,7 @@ struct TrackInput {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct CancelInput {
     /// Order id or number such as TG-100123.
     order_id: String,
@@ -202,7 +211,9 @@ impl TwiggyMcp {
     async fn view_cart(
         &self,
         Extension(parts): Extension<http::request::Parts>,
+        Parameters(input): Parameters<Args<NoInput>>,
     ) -> Result<Json<Cart>, String> {
+        input.read()?;
         reply(commerce::view_cart(&self.pool, caller(&parts)?).await)
     }
 

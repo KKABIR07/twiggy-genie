@@ -55,7 +55,7 @@ Checked with MCP Inspector and Claude Code. The Cursor settings above have not b
 | `track_order` | Status and history |
 | `cancel_order` | Works until the restaurant starts preparing |
 
-Harmless differences between clients are accepted: `"2"` for `2`, lower-case ids, `veg` or `is_veg`, and a whole sentence as the search text. Unknown arguments are refused with `INVALID_INPUT` instead of ignored, so a misspelt safety filter cannot go unnoticed. Every error is `{"error":{"code","message"}}`.
+Harmless differences between clients are accepted: `"2"` for `2`, lower-case ids, `veg` or `is_veg`, and a simple sentence as the search text, such as "something spicy under 300". A sentence that rules something out ("no peanuts") is not guessed at: the reply says to use `exclude_allergens`. Every tool refuses unknown arguments with `INVALID_INPUT` instead of ignoring them, so a misspelt safety filter cannot go unnoticed. Every error is `{"error":{"code","message"}}`.
 
 ## Rules this project adds to the brief
 
@@ -80,11 +80,11 @@ No failures in this run.
 
 A **constraint violation** is a dish that reached a cart or an order, even briefly, with the wrong allergen, diet or city or from a closed restaurant, or an order without a yes to a preview. It is judged against the raw dataset, not against our backend.
 
-Check it yourself: [web/evals/results/latest.json](web/evals/results/latest.json) holds every reply, cart, order and tool input. `npm run evals -- --check` recomputes the table and the violations from it, free.
+Check it yourself: [web/evals/results/latest.json](web/evals/results/latest.json) holds every reply, cart, order and tool input. `npm run evals -- --check` recomputes the table and the violations from it, free. It reuses the saved verdict on each reply's wording and does not grade the replies again.
 
 How to read these numbers:
 
-- They come from one run. Models vary, so expect an occasional miss. Earlier runs with an easier grader had four, one and no failures.
+- They come from one run. Models vary, so expect an occasional miss. Of the four earlier runs in this repo's history, all with an easier grader, one had a failure (S31, in commit `572db7a`) and three had none.
 - **We made the grader stricter on 2026-12-23.** The old one accepted any refusal containing words like "sorry" or "don't", so it passed false replies. One was in our published 40/40: in S26 Genie said no egg-free fried rice was available when four were on sale. A refusal now has to come after a search, name the allergen, leave the cart empty, claim nothing, offer only what the user can order, and not deny common dishes that are there. Bad replies are kept as tests in `web/evals/cases.test.ts`. We then fixed the agent.
 - We wrote the grader. Carts, orders and tool calls are checked exactly; the wording of replies is still judged by patterns. We also read the refusals and our own cases by hand.
 - The 40 intents contain only 13 different requests, and 17 of the 40 ask for something that user cannot be sold (it does not exist in their city, or their allergy rules it out). There, the pass is saying so honestly and not ordering.
