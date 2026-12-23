@@ -147,7 +147,7 @@ pub async fn add_item(
     if !(1..=MAX_PER_ADD).contains(&quantity) {
         return Err(AppError::Invalid(format!("add 1 to {MAX_PER_ADD} at a time")));
     }
-    let dish_id = input.dish_id.trim().to_string();
+    let dish_id = input.dish_id.trim().to_uppercase();
     // Same path as everyone else: host's rules, closed restaurants, one restaurant per cart.
     // The change also voids any preview the host has not yet confirmed.
     commerce::add_to_cart(
@@ -155,6 +155,7 @@ pub async fn add_item(
         host,
         AddToCartInput {
             dish_id: dish_id.clone(),
+            restaurant_id: None,
             quantity: Some(quantity),
             mode: None,
             replace_cart: None,

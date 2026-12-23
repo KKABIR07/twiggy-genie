@@ -129,3 +129,43 @@ async fn traps_are_blocked_over_mcp(pool: PgPool) {
     let other_city = tool(&app, &t, "search_restaurants", json!({"city": "Pune"})).await;
     assert_eq!(other_city.unwrap_err(), "OUT_OF_DELIVERY_AREA");
 }
+
+/// Shapes that real clients send. A refusal must be a coded error, never a silent drop.
+#[sqlx::test]
+async fn accepts_what_real_clients_send(pool: PgPool) {
+    let app = app(&pool).await;
+    let t = token(&app, json!({"diet": "nonveg", "allergens": null, "city": "Bengaluru"})).await;
+    for args in [
+        json!({"restaurant_id": "R001", "dish_id": "D0001", "quantity": 1}),
+        json!({"dish_id": "d0001", "quantity": "1"}),
+        json!({"restaurant_id": " r001 ", "dish_id": "D0001", "quantity": 1.0}),
+        json!({"dish_id": "D0001", "qty": 1, "exclude_allergens": "soy, egg"}),
+    ] {
+        tool(&app, &t, "add_to_cart", args.clone()).await.unwrap_or_else(|e| panic!("{args}: {e}"));
+    }
+    assert_eq!(tool(&app, &t, "view_cart", json!({})).await.unwrap()["items"][0]["quantity"], 4);
+    assert!(tool(&app, &t, "get_menu", json!({"restaurant_id": "r001"})).await.is_ok());
+    let numbers = json!({"max_price": "300", "min_rating": "3.5", "is_veg": "true", "limit": 1.0});
+    assert!(tool(&app, &t, "search_restaurants", numbers).await.is_ok());
+
+    for (name, args, code) in [
+        ("add_to_cart", json!({"restaurant_id": "R002", "dish_id": "D0001"}), "WRONG_RESTAURANT"),
+        ("add_to_cart", json!({"dish_id": "D0001", "notes": "no nuts"}), "INVALID_INPUT"),
+        ("add_to_cart", json!({"dish_id": "D0001", "quantity": 1.5}), "INVALID_INPUT"),
+        ("search_restaurants", json!({"nut_free": true}), "INVALID_INPUT"),
+        ("place_order", json!({}), "INVALID_INPUT"),
+    ] {
+        assert_eq!(tool(&app, &t, name, args.clone()).await.unwrap_err(), code, "{args}");
+    }
+}
+
+#[sqlx::test]
+async fn preview_applies_limits_stated_late(pool: PgPool) {
+    let app = app(&pool).await;
+    let t = token(&app, json!({"diet": "nonveg", "allergens": [], "city": "Bengaluru"})).await;
+    // D0003 contains tree nuts.
+    tool(&app, &t, "add_to_cart", json!({"dish_id": "D0003"})).await.unwrap();
+    let nuts = json!({"exclude_allergens": ["cashew nuts"]});
+    assert_eq!(tool(&app, &t, "preview_order", nuts).await.unwrap_err(), "ALLERGEN_BLOCKED");
+    assert!(tool(&app, &t, "preview_order", json!({})).await.is_ok());
+}
