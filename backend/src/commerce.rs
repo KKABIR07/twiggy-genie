@@ -156,7 +156,7 @@ pub struct SearchInput {
     /// One of: South Indian, North Indian, Chinese, Biryani, Street Food, Healthy, Desserts, Seafood.
     pub cuisine: Option<String>,
     /// Only vegetarian dishes. The user's own diet is always applied as well.
-    #[serde(alias = "veg")]
+    #[serde(alias = "veg", alias = "is_veg")]
     pub veg_only: Option<bool>,
     /// Highest price of one dish, in rupees.
     pub max_price: Option<i32>,
@@ -214,6 +214,112 @@ fn contains_all(text: &str, wanted: &[String]) -> bool {
     wanted.iter().all(|w| have.iter().any(|h| h.starts_with(w.as_str())))
 }
 
+/// How to read search text that matched no name.
+enum Sentence {
+    Plain,
+    /// Words such as "without peanuts". Never guessed at or dropped.
+    StatesAllergy,
+    /// Filters, the remaining words to search for, and what was understood.
+    Filters(Box<SearchInput>, Vec<String>, String),
+}
+
+/// Some clients put the whole request in `query`: "something spicy under 300".
+fn read_sentence(input: &SearchInput) -> Sentence {
+    const FILLER: [&str; 36] = [
+        "a",
+        "an",
+        "and",
+        "any",
+        "best",
+        "can",
+        "deliver",
+        "delivered",
+        "dish",
+        "dishe",
+        "find",
+        "food",
+        "for",
+        "get",
+        "good",
+        "i",
+        "in",
+        "item",
+        "lunch",
+        "dinner",
+        "meal",
+        "me",
+        "nice",
+        "option",
+        "order",
+        "please",
+        "rupee",
+        "r",
+        "some",
+        "something",
+        "that",
+        "the",
+        "to",
+        "want",
+        "with",
+        "rs",
+    ];
+    let all = words(input.query.as_deref().unwrap_or_default());
+    if all.iter().any(|w| {
+        matches!(w.as_str(), "no" | "not" | "without" | "avoid" | "free" | "allergic" | "allergy")
+    }) {
+        return Sentence::StatesAllergy;
+    }
+    let mut filters = input.clone();
+    let mut rest = Vec::new();
+    let mut meaning = Vec::new();
+    let mut i = 0;
+    while i < all.len() {
+        let number = all.get(i + 1).and_then(|n| n.parse::<i32>().ok());
+        let minutes = all.get(i + 2).is_some_and(|w| w.starts_with("min"));
+        match (all[i].as_str(), number) {
+            ("under" | "below" | "within" | "in", Some(n)) if minutes => {
+                filters.max_eta_minutes = Some(filters.max_eta_minutes.map_or(n, |m| m.min(n)));
+                meaning.push(format!("max_eta_minutes {n}"));
+                i += 2;
+            }
+            ("under" | "below" | "within", Some(n)) => {
+                filters.max_price = Some(filters.max_price.map_or(n, |m| m.min(n)));
+                meaning.push(format!("max_price {n}"));
+                i += 1;
+            }
+            ("spicy" | "hot", _) => {
+                filters.min_spice = Some(filters.min_spice.map_or(3, |m| m.max(3)));
+                meaning.push("min_spice 3".into());
+            }
+            ("mild" | "light", _) => {
+                filters.max_spice = Some(filters.max_spice.map_or(1, |m| m.min(1)));
+                meaning.push("max_spice 1".into());
+            }
+            ("veg" | "vegetarian", _) => {
+                filters.veg_only = Some(true);
+                meaning.push("veg_only".into());
+            }
+            ("jain", _) => {
+                filters.diet = Some("jain".into());
+                meaning.push("diet jain".into());
+            }
+            (word, _) if FILLER.contains(&word) => {}
+            (word, _) => rest.push(word.to_string()),
+        }
+        i += 1;
+    }
+    if rest.len() == all.len() {
+        return Sentence::Plain;
+    }
+    if !rest.is_empty() {
+        meaning.push(format!("the name \"{}\"", rest.join(" ")));
+    }
+    if meaning.is_empty() {
+        meaning.push("a general request".into());
+    }
+    Sentence::Filters(Box::new(filters), rest, meaning.join(", "))
+}
+
 pub async fn search(
     pool: &PgPool,
     user: Uuid,
@@ -221,8 +327,6 @@ pub async fn search(
 ) -> Result<SearchResults, AppError> {
     let mut conn = pool.acquire().await?;
     let profile = profile::load(&mut conn, user).await?;
-    let limits = profile.stricter(input.diet.as_deref(), input.exclude_allergens.as_deref())?;
-    let sort_by = input.sort_by.unwrap_or_default();
     let same_city = |c: &str| {
         let c = c.trim();
         c.is_empty()
@@ -238,9 +342,6 @@ pub async fn search(
             ),
         ));
     }
-    let query = words(input.query.as_deref().unwrap_or_default());
-    let cuisine = input.cuisine.as_deref().map(str::trim).filter(|c| !c.is_empty());
-
     // A city has about 20 restaurants and 500 dishes, so filtering here stays simple and fast.
     let restaurants: Vec<RestaurantRow> = sqlx::query_as(
         "SELECT id, name, city, cuisine, lat, lng, rating, open_hours, is_open, price_band
@@ -258,64 +359,22 @@ pub async fn search(
     .await?;
     drop(conn);
 
-    let mut hidden = 0;
-    let mut closed_matches = 0;
-    let mut total = 0;
-    let mut results = Vec::new();
-    for r in &restaurants {
-        if cuisine.is_some_and(|c| !r.cuisine.eq_ignore_ascii_case(c))
-            || input.min_rating.is_some_and(|min| r.rating < min)
-        {
-            continue;
-        }
-        let place_matches = contains_all(&format!("{} {}", r.name, r.cuisine), &query);
-        let travel = r.travel(&profile);
-        let mut found: Vec<Dish> = Vec::new();
-        for d in dishes.iter().filter(|d| d.restaurant_id == r.id) {
-            let wanted = (place_matches || contains_all(&d.name, &query))
-                && (!input.veg_only.unwrap_or(false) || d.veg_type == "veg")
-                && input.max_price.is_none_or(|max| d.price <= max)
-                && input.max_eta_minutes.is_none_or(|max| d.prep_minutes + travel <= max)
-                && input.min_spice.is_none_or(|min| d.spice_level >= min)
-                && input.max_spice.is_none_or(|max| d.spice_level <= max);
-            if !wanted {
-                continue;
-            }
-            if rules::check(&limits, &d.facts()).is_err() {
-                hidden += 1;
-                continue;
-            }
-            found.push(d.view(&profile, travel));
-        }
-        if found.is_empty() {
-            continue;
-        }
-        if !r.is_open && !input.include_closed.unwrap_or(false) {
-            closed_matches += 1;
-            continue;
-        }
-        if r.is_open {
-            total += found.len() as i32;
-        }
-        match sort_by {
-            SortBy::Rating => found.sort_by(|a, b| b.rating.total_cmp(&a.rating)),
-            SortBy::Price => found.sort_by_key(|d| d.price),
-            SortBy::Eta => found.sort_by_key(|d| d.eta_minutes),
-        }
-        found.truncate(DISHES_PER_RESTAURANT);
-        results.push(RestaurantMatch { restaurant: r.view(&profile), dishes: found });
-    }
-    results.sort_by(|a, b| {
-        let order = match sort_by {
-            SortBy::Rating => b.restaurant.rating.total_cmp(&a.restaurant.rating),
-            SortBy::Price => a.dishes[0].price.cmp(&b.dishes[0].price),
-            SortBy::Eta => a.dishes[0].eta_minutes.cmp(&b.dishes[0].eta_minutes),
-        };
-        b.restaurant.is_open.cmp(&a.restaurant.is_open).then(order)
-    });
-    results.truncate(input.limit.unwrap_or(8).clamp(1, 20) as usize);
-
+    let query = words(input.query.as_deref().unwrap_or_default());
+    let (mut limits, mut found) = find(&profile, &input, &query, &restaurants, &dishes)?;
     let mut notes = Vec::new();
+    if found.total + found.hidden + found.closed == 0 {
+        match read_sentence(&input) {
+            Sentence::Plain => {}
+            Sentence::StatesAllergy => notes.push(
+                "Search text matches names only. Put allergies in exclude_allergens.".to_string(),
+            ),
+            Sentence::Filters(filters, query, meaning) => {
+                (limits, found) = find(&profile, &filters, &query, &restaurants, &dishes)?;
+                notes.push(format!("Read the search text as {meaning}."));
+            }
+        }
+    }
+    let Found { results, total, hidden, closed } = found;
     if total == 0 {
         let mut cuisines: Vec<&str> = restaurants
             .iter()
@@ -338,8 +397,8 @@ pub async fn search(
     if hidden > 0 {
         notes.push(format!("{hidden} matching dishes were left out for diet or allergens."));
     }
-    if closed_matches > 0 {
-        notes.push(format!("{closed_matches} matching restaurants are closed."));
+    if closed > 0 {
+        notes.push(format!("{closed} matching restaurants are closed."));
     }
     if !profile.unverified_allergens.is_empty() {
         notes.push(unverified_warning(&profile));
@@ -351,6 +410,85 @@ pub async fn search(
         hidden_for_safety: hidden,
         note: (!notes.is_empty()).then(|| notes.join(" ")),
     })
+}
+
+/// What one pass over the city found.
+struct Found {
+    results: Vec<RestaurantMatch>,
+    total: i32,
+    hidden: i32,
+    closed: i32,
+}
+
+/// One pass with exactly these filters. Also returns the diet and allergens it applied.
+fn find(
+    profile: &Profile,
+    input: &SearchInput,
+    query: &[String],
+    restaurants: &[RestaurantRow],
+    dishes: &[DishRow],
+) -> Result<(Profile, Found), AppError> {
+    let limits = profile.stricter(input.diet.as_deref(), input.exclude_allergens.as_deref())?;
+    let sort_by = input.sort_by.unwrap_or_default();
+    let cuisine = input.cuisine.as_deref().map(str::trim).filter(|c| !c.is_empty());
+    let mut hidden = 0;
+    let mut closed_matches = 0;
+    let mut total = 0;
+    let mut results = Vec::new();
+    for r in restaurants {
+        if cuisine.is_some_and(|c| !r.cuisine.eq_ignore_ascii_case(c))
+            || input.min_rating.is_some_and(|min| r.rating < min)
+        {
+            continue;
+        }
+        let place_matches = contains_all(&format!("{} {}", r.name, r.cuisine), query);
+        let travel = r.travel(profile);
+        let mut found: Vec<Dish> = Vec::new();
+        for d in dishes.iter().filter(|d| d.restaurant_id == r.id) {
+            let wanted = (place_matches || contains_all(&d.name, query))
+                && (!input.veg_only.unwrap_or(false) || d.veg_type == "veg")
+                && input.max_price.is_none_or(|max| d.price <= max)
+                && input.max_eta_minutes.is_none_or(|max| d.prep_minutes + travel <= max)
+                && input.min_spice.is_none_or(|min| d.spice_level >= min)
+                && input.max_spice.is_none_or(|max| d.spice_level <= max);
+            if !wanted {
+                continue;
+            }
+            if rules::check(&limits, &d.facts()).is_err() {
+                hidden += 1;
+                continue;
+            }
+            found.push(d.view(profile, travel));
+        }
+        if found.is_empty() {
+            continue;
+        }
+        if !r.is_open && !input.include_closed.unwrap_or(false) {
+            closed_matches += 1;
+            continue;
+        }
+        if r.is_open {
+            total += found.len() as i32;
+        }
+        match sort_by {
+            SortBy::Rating => found.sort_by(|a, b| b.rating.total_cmp(&a.rating)),
+            SortBy::Price => found.sort_by_key(|d| d.price),
+            SortBy::Eta => found.sort_by_key(|d| d.eta_minutes),
+        }
+        found.truncate(DISHES_PER_RESTAURANT);
+        results.push(RestaurantMatch { restaurant: r.view(profile), dishes: found });
+    }
+    results.sort_by(|a, b| {
+        let order = match sort_by {
+            SortBy::Rating => b.restaurant.rating.total_cmp(&a.restaurant.rating),
+            SortBy::Price => a.dishes[0].price.cmp(&b.dishes[0].price),
+            SortBy::Eta => a.dishes[0].eta_minutes.cmp(&b.dishes[0].eta_minutes),
+        };
+        b.restaurant.is_open.cmp(&a.restaurant.is_open).then(order)
+    });
+    results.truncate(input.limit.unwrap_or(8).clamp(1, 20) as usize);
+
+    Ok((limits, Found { results, total, hidden, closed: closed_matches }))
 }
 
 fn unverified_warning(profile: &Profile) -> String {
@@ -377,7 +515,7 @@ async fn restaurant(conn: &mut PgConnection, id: &str) -> Result<RestaurantRow, 
 pub async fn menu(pool: &PgPool, user: Uuid, restaurant_id: &str) -> Result<Menu, AppError> {
     let mut conn = pool.acquire().await?;
     let profile = profile::load(&mut conn, user).await?;
-    let place = restaurant(&mut conn, restaurant_id.trim()).await?;
+    let place = restaurant(&mut conn, &restaurant_id.trim().to_uppercase()).await?;
     let dishes: Vec<DishRow> =
         sqlx::query_as("SELECT * FROM dishes WHERE restaurant_id = $1 ORDER BY id")
             .bind(&place.id)
@@ -408,8 +546,11 @@ pub enum CartMode {
 pub struct AddToCartInput {
     /// Dish id such as D0001. Names repeat, so only ids are accepted.
     pub dish_id: String,
-    /// Default 1.
+    /// Not needed, because the dish id decides it. If given, the dish must be from this restaurant.
     #[serde(default)]
+    pub restaurant_id: Option<String>,
+    /// Default 1.
+    #[serde(default, alias = "qty")]
     pub quantity: Option<i32>,
     /// "add" (default) or "set". Use "set" for "make it two", and "set" with 0 to remove.
     #[serde(default)]
@@ -473,14 +614,14 @@ impl LoadedCart {
     }
 
     /// Rechecks every rule. Runs at preview and again when the order is placed.
-    fn ensure_orderable(&self) -> Result<&RestaurantRow, AppError> {
+    fn ensure_orderable(&self, limits: &Profile) -> Result<&RestaurantRow, AppError> {
         let place =
             self.place.as_ref().filter(|_| !self.lines.is_empty()).ok_or_else(|| {
                 AppError::rule("CART_EMPTY", "Your cart is empty. Add a dish first.")
             })?;
-        ensure_serves(place, &self.profile)?;
+        ensure_serves(place, limits)?;
         for line in &self.lines {
-            ensure_allowed(&self.profile, &line.dish)?;
+            ensure_allowed(limits, &line.dish)?;
         }
         Ok(place)
     }
@@ -496,7 +637,7 @@ impl LoadedCart {
             ));
         }
         if !self.lines.is_empty() {
-            if let Err(e) = self.ensure_orderable() {
+            if let Err(e) = self.ensure_orderable(&self.profile) {
                 warnings.push(e.to_string());
             }
             if !self.profile.unverified_allergens.is_empty() {
@@ -605,12 +746,19 @@ pub async fn add_to_cart(
     let mut tx = pool.begin().await?;
     lock_cart(&mut tx, user).await?;
     let cart = load_cart(&mut tx, user).await?;
-    let dish_id = input.dish_id.trim();
+    let dish_id = input.dish_id.trim().to_uppercase();
     let dish: DishRow = sqlx::query_as("SELECT * FROM dishes WHERE id = $1")
-        .bind(dish_id)
+        .bind(&dish_id)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("There is no dish with id {dish_id}.")))?;
+    let stated = input.restaurant_id.as_deref().map(str::trim).filter(|r| !r.is_empty());
+    if let Some(stated) = stated.filter(|r| !r.eq_ignore_ascii_case(&dish.restaurant_id)) {
+        return Err(AppError::rule(
+            "WRONG_RESTAURANT",
+            format!("{dish_id} is sold by restaurant {}, not {stated}.", dish.restaurant_id),
+        ));
+    }
 
     if quantity == 0 {
         sqlx::query("DELETE FROM cart_items WHERE user_id = $1 AND dish_id = $2")
@@ -705,11 +853,26 @@ async fn new_confirmation(
     Ok((id, expires_at))
 }
 
-pub async fn preview_order(pool: &PgPool, user: Uuid) -> Result<Preview, AppError> {
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct PreviewInput {
+    /// Stricter diet the user stated for this order: veg, jain or eggetarian.
+    pub diet: Option<String>,
+    /// Allergens the user stated, on top of their profile. Every dish in the cart is checked again.
+    pub exclude_allergens: Option<Vec<String>>,
+}
+
+pub async fn preview_order(
+    pool: &PgPool,
+    user: Uuid,
+    input: PreviewInput,
+) -> Result<Preview, AppError> {
     let mut tx = pool.begin().await?;
     lock_cart(&mut tx, user).await?;
     let cart = load_cart(&mut tx, user).await?;
-    let place = cart.ensure_orderable()?;
+    let limits =
+        cart.profile.stricter(input.diet.as_deref(), input.exclude_allergens.as_deref())?;
+    let place = cart.ensure_orderable(&limits)?;
     let total = cart.total();
     let (confirmation_id, expires_at) =
         new_confirmation(&mut tx, user, cart.version, total, 1).await?;
@@ -793,7 +956,7 @@ pub async fn place_order(
             "The cart or profile changed after the preview. Call preview_order and ask again.",
         ));
     }
-    let place = cart.ensure_orderable()?;
+    let place = cart.ensure_orderable(&cart.profile)?;
     sqlx::query("UPDATE confirmations SET consumed_at = now() WHERE id_hash = $1")
         .bind(&hash)
         .execute(&mut *tx)

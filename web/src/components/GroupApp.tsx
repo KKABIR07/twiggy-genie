@@ -9,6 +9,7 @@ import { ALLERGENS, chip } from "./ProfileFields";
 import { VegMark } from "./VegMark";
 
 type Group = { restaurant: string | null; items: Cart["items"]; total: number; menu: Dish[]; added: { friend: string; dish: string; quantity: number }[] };
+const OFFLINE = "Can't reach Twiggy. Check your connection.";
 const NAME = "genie:friend";
 
 export default function GroupApp() {
@@ -24,11 +25,15 @@ export default function GroupApp() {
     try {
       const res = await fetch(`/api/group/${code}`, body ? { method: "POST", body: JSON.stringify(body) } : undefined);
       const reply = await res.json();
-      if (res.ok) { setGroup(reply); return true; }
+      if (res.ok) {
+        setGroup(reply);
+        setMessage((m) => (m === OFFLINE ? "" : m));
+        return true;
+      }
       if (res.status === 404 && !body) setGroup(null);
       setMessage(reply.error?.message ?? "That didn't work. Try again.");
     } catch {
-      setMessage("Can't reach Twiggy. Check your connection.");
+      setMessage(OFFLINE);
     }
     return false;
   }, [code]);

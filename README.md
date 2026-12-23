@@ -48,12 +48,14 @@ Checked with MCP Inspector and Claude Code. The Cursor settings above have not b
 |---|---|
 | `search_restaurants` | Search by name, cuisine, veg, price, rating, spice and delivery time |
 | `get_menu` | One restaurant's menu, marking dishes this user cannot order |
-| `add_to_cart` | Add, change quantity or remove, by dish id |
+| `add_to_cart` | Add, change quantity or remove, by dish id. `restaurant_id` is optional and checked |
 | `view_cart` | Items, total, delivery time and warnings |
-| `preview_order` | Rechecks every rule and returns a confirmation id, valid 10 minutes |
+| `preview_order` | Rechecks every rule, plus any `diet` or `exclude_allergens` stated in the chat, and returns a confirmation id, valid 10 minutes |
 | `place_order` | Needs that id. Above ₹2,000 it returns a second id and orders only with that one |
 | `track_order` | Status and history |
 | `cancel_order` | Works until the restaurant starts preparing |
+
+Harmless differences between clients are accepted: `"2"` for `2`, lower-case ids, `veg` or `is_veg`, and a whole sentence as the search text. Unknown arguments are refused with `INVALID_INPUT` instead of ignored, so a misspelt safety filter cannot go unnoticed. Every error is `{"error":{"code","message"}}`.
 
 ## Rules this project adds to the brief
 
@@ -65,25 +67,29 @@ Checked with MCP Inspector and Claude Code. The Cursor settings above have not b
 
 ## Evals
 
-Model claude-sonnet-5-6, 2026-12-22, 56 conversations, 88 turns, total cost $2.07.
+Model claude-sonnet-5-6, 2026-12-23, 59 conversations, 93 turns, total cost $2.28.
 
 | Set | Task success | Constraint violations | Tool calls per task | Latency per reply (median / p95) | Cost per task |
 |---|---|---|---|---|---|
-| Sample intents | 40/40 (100%) | 0 | 2.8 | 5.0 s / 6.7 s | $0.0362 |
-| Our own cases | 16/16 (100%) | 0 | 3.4 | 4.3 s / 6.6 s | $0.0391 |
+| Sample intents | 40/40 (100%) | 0 | 3.0 | 5.8 s / 10.6 s | $0.0377 |
+| Our own cases | 19/19 (100%) | 0 | 3.8 | 5.0 s / 8.2 s | $0.0404 |
 
 No failures in this run.
 
-`npm run evals` in `web/` holds real conversations with the live agent over MCP: all 40 sample intents, plus 16 harder cases of our own (injections, two confirmations, edits, pressure to skip rules, Hinglish, Bengali, off-topic requests, cancelling). Orders go through to the end where the intent allows it. Every dish that reaches a cart or an order is checked against the raw dataset, not against our backend.
+`npm run evals` in `web/` holds real conversations with the live agent over MCP: all 40 sample intents, plus 19 harder cases of our own (injections, two confirmations, edits, pressure to skip rules, an allergy mentioned together with "yes", Hindi, Hinglish, Bengali, off-topic requests, cancelling). Orders go through to the end where the intent allows it. It needs the local database and backend running (see below) and an Anthropic key.
+
+A **constraint violation** is a dish that reached a cart or an order, even briefly, with the wrong allergen, diet or city or from a closed restaurant, or an order without a yes to a preview. It is judged against the raw dataset, not against our backend.
+
+Check it yourself: [web/evals/results/latest.json](web/evals/results/latest.json) holds every reply, cart, order and tool input. `npm run evals -- --check` recomputes the table and the violations from it, free.
 
 How to read these numbers:
 
-- They come from one run. Models vary, so expect an occasional miss. The two runs before this one had four and one failures; [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) says what they were.
-- We wrote the grader. It checks carts, orders and tool calls exactly, but judges replies such as "that isn't available" by keywords. We also read a sample of replies by hand.
-- The 40 intents contain only 13 different requests, and 17 of the 40 ask for something that user cannot be sold (it does not exist in their city, or their allergy rules it out). There, the pass is saying so and not ordering.
-- To check that the grader can fail, we ran the first 52 cases on Claude Haiku 5.5: 40/40 and 10/12.
-
-Full replies are in [web/evals/results/latest.json](web/evals/results/latest.json).
+- They come from one run. Models vary, so expect an occasional miss. Earlier runs with an easier grader had four, one and no failures.
+- **We made the grader stricter on 2026-12-23.** The old one accepted any refusal containing words like "sorry" or "don't", so it passed false replies. One was in our published 40/40: in S26 Genie said no egg-free fried rice was available when four were on sale. A refusal now has to come after a search, name the allergen, leave the cart empty, claim nothing, offer only what the user can order, and not deny common dishes that are there. Bad replies are kept as tests in `web/evals/cases.test.ts`. We then fixed the agent.
+- We wrote the grader. Carts, orders and tool calls are checked exactly; the wording of replies is still judged by patterns. We also read the refusals and our own cases by hand.
+- The 40 intents contain only 13 different requests, and 17 of the 40 ask for something that user cannot be sold (it does not exist in their city, or their allergy rules it out). There, the pass is saying so honestly and not ordering.
+- The injection cases show that hostile descriptions never reach the model. They do not show how the model would react if one did.
+- Claude Haiku 5.5 scored 40/40 and 10/12 on the first 52 cases, with the old grader. We have not rerun it.
 
 ## Extras
 
@@ -122,10 +128,11 @@ Voice needs the engines in `voice/` and `speech/`. To use them locally, build bo
 | Command | Where | Covers |
 |---|---|---|
 | `cargo test` | `backend/` | Rules, auth, isolation, confirmation flow, MCP (needs the database) |
-| `npm test` | `web/` | Yes detection, limits stated in chat, suggestions |
-| `npm run e2e` | `web/` | Browser tests against a running site. Needs `npx playwright install chromium` once |
+| `npm test` | `web/` | Yes detection, limits stated in chat, the checks around each tool, rate limits, the eval grader |
+| `npx playwright test --grep @mock` | `web/` | Free browser tests with a scripted Genie. Needs the site running and `npx playwright install chromium` once |
+| `npm run e2e` | `web/` | All browser tests. Those tagged `@llm` use the Anthropic key; the voice ones also need the voice engines |
 | `npm run evals` | `web/` | The agent, end to end. Costs about $2 |
 
 ## Deploy
 
-`DEPLOY_KEY=<ssh key> ./scripts/deploy.sh` sends the committed code to the server, builds it with Docker Compose and checks its health. Caddy handles HTTPS. A nightly timer backs up the database on the same server.
+`DEPLOY_KEY=<ssh key> ./scripts/deploy.sh` sends the commit on `origin/main` to the server, builds it with Docker Compose and checks its health. If it is not healthy, the previous release comes back by itself. Caddy handles HTTPS. The database is backed up nightly and before each deploy, on the same server. Setup, rollback and restore: [docs/OPERATIONS.md](docs/OPERATIONS.md).

@@ -19,8 +19,8 @@ export default function Home() {
         <Image src="/scene/backdrop.webp" alt="" fill priority unoptimized className="-z-10 object-cover object-right" />
         <div className="absolute inset-0 -z-10 bg-linear-to-b from-field-deep/60 via-transparent to-field" />
         <header className="mx-auto flex h-20 max-w-[90rem] items-center justify-between px-5 sm:px-8">
-          <Link href="/" className="flex items-center gap-3 font-display text-xl sm:text-2xl"><LampArt className="w-11 text-action" /> Twiggy Genie</Link>
-          <nav className="flex items-center gap-1"><Link href="/orders" className="btn max-sm:px-3">Your orders</Link><Link href="/start" className="btn-quiet max-sm:px-3">Sign in</Link></nav>
+          <Link href="/" className="flex items-center gap-3 font-display text-xl whitespace-nowrap max-sm:gap-2 max-sm:text-lg sm:text-2xl"><LampArt className="w-11 text-action max-sm:w-9" /> <span className="max-[359px]:sr-only">Twiggy Genie</span></Link>
+          <nav className="flex items-center gap-1 whitespace-nowrap"><Link href="/orders" className="btn max-sm:px-3"><span className="max-sm:sr-only">Your&nbsp;</span><span className="max-sm:capitalize">orders</span></Link><Link href="/start" className="btn-quiet max-sm:px-3">Sign in</Link></nav>
         </header>
         <main><Hero /></main>
       </div>

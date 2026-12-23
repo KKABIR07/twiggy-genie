@@ -1,7 +1,24 @@
 twiggy.masumkabirbiswas.com {
+	# The largest real request is a long chat, at most 1.8 MB. A voice recording is 0.7 MB.
+	request_body {
+		max_size 2MiB
+	}
+	header {
+		# Applied last, so a header the site also sets is replaced and not sent twice.
+		defer
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "microphone=(self), camera=(), geolocation=(), payment=(), usb=()"
+		# Only if the site sends no policy of its own.
+		?Content-Security-Policy "frame-ancestors 'none'"
+	}
 	@backend path /mcp /mcp/* /api/eval/* /health
 	handle @backend {
-		reverse_proxy 127.0.0.1:3201
+		reverse_proxy 127.0.0.1:3201 {
+			flush_interval -1
+		}
 	}
 	handle {
 		reverse_proxy 127.0.0.1:3200 {

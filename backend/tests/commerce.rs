@@ -378,3 +378,32 @@ async fn receipts_numbers_and_keeping_a_guest_account(pool: PgPool) {
     let other = json!({"email": "h@x.com", "password": "correct horse"});
     assert_eq!(code(&post(&app, session, "/api/auth/claim", other).await), "EMAIL_TAKEN");
 }
+
+#[sqlx::test]
+async fn sentences_in_the_query_become_filters(pool: PgPool) {
+    let app = app(&pool).await;
+    let t = user(&app, "nonveg", &[], "Bengaluru").await;
+    let search = async |query: &str| {
+        post(&app, &t, "/api/search", json!({"query": query, "limit": 20})).await.1
+    };
+    let dishes = |body: &Value| -> Vec<Value> {
+        let results = body["results"].as_array().unwrap();
+        results.iter().flat_map(|r| r["dishes"].as_array().unwrap().clone()).collect()
+    };
+    let found = search("something spicy under 300").await;
+    assert!(!dishes(&found).is_empty(), "{found}");
+    assert!(found["note"].as_str().unwrap().contains("min_spice 3"), "{found}");
+    for d in dishes(&found) {
+        assert!(d["spice_level"].as_i64() >= Some(3) && d["price"].as_i64() <= Some(300), "{d}");
+    }
+    let veg = search("vegetarian food in 40 minutes").await;
+    assert!(!dishes(&veg).is_empty());
+    for d in dishes(&veg) {
+        assert!(d["veg_type"] == "veg" && d["eta_minutes"].as_i64() <= Some(40), "{d}");
+    }
+    // An allergy hidden in the query must never be dropped as an unknown word.
+    let nuts = search("spicy food without peanuts").await;
+    assert!(dishes(&nuts).is_empty());
+    assert!(nuts["note"].as_str().unwrap().contains("exclude_allergens"), "{nuts}");
+    assert!(dishes(&search("Spice House 7").await).is_empty());
+}

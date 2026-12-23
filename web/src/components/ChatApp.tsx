@@ -7,6 +7,7 @@ import type { Ideas } from "@/lib/weather";
 import { Composer } from "./Composer";
 import { Conversation } from "./Conversation";
 import { DishPhoto } from "./DishPhoto";
+import { focusGenie } from "./focus";
 import { LampArt } from "./LampArt";
 import { CartPanel, Tracker } from "./OrderCards";
 import { ProfileDialog } from "./ProfileDialog";
@@ -25,6 +26,7 @@ export default function ChatApp() {
   const { profile, cart, order, session, refresh, messages, busy, send, post } = genie;
   const [editing, setEditing] = useState(false);
   const [changing, setChanging] = useState(false);
+  const [problem, setProblem] = useState<{ path: string; text: string } | null>(null);
   const [ideas, setIdeas] = useState<Ideas | null>(null);
   const [sharing, setSharing] = useState(() => Date.now() - Number(sessionStorage.getItem(GROUP) ?? 0) < GROUP_MS);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -46,7 +48,9 @@ export default function ChatApp() {
 
   const change = async (path: string, body?: unknown) => {
     setChanging(true);
-    await post(path, body);
+    setProblem(null);
+    const text = await post(path, body);
+    if (text) setProblem({ path, text });
     setChanging(false);
   };
   const signOut = async () => {
@@ -56,14 +60,17 @@ export default function ChatApp() {
     router.replace("/");
   };
   const hasCart = !!cart?.items.length;
+  /** Shown next to the buttons that caused it. */
+  const problemAt = (start: string) => problem?.path.startsWith(start) && <p role="alert" className="my-3 rounded-lg border border-nonveg px-4 py-2">{problem.text}</p>;
   const side = (
     <>
       {order && (isLive(order) || !hasCart) && (
         <div className="mb-6"><h2 className="mb-2 font-display text-2xl">Your order</h2>
-          <Tracker order={order} onCancel={() => void change(`orders/${order.order_id}/cancel`)} /></div>
+          <Tracker order={order} onCancel={() => void change(`orders/${order.order_id}/cancel`)} />{problemAt("orders")}</div>
       )}
       <h2 className="mb-2 font-display text-2xl">Cart</h2>
       <CartPanel cart={cart} busy={busy || changing} setQuantity={(dish_id, quantity) => void change("cart/items", { dish_id, quantity, mode: "set" })} />
+      {problemAt("cart")}
       {hasCart && <ShareCart onShared={() => { sessionStorage.setItem(GROUP, String(Date.now())); setSharing(true); }} />}
     </>
   );
@@ -73,7 +80,7 @@ export default function ChatApp() {
       <header className="flex items-center gap-1 px-4 py-3 whitespace-nowrap sm:gap-2 lg:col-span-2">
         <Link href="/" className="flex items-center gap-2 font-display text-xl"><LampArt className="w-10 text-action" /> <span className="max-sm:sr-only">Twiggy Genie</span></Link>
         <span className="flex-1" />
-        {messages.length > 0 && <button className="btn text-sm max-sm:px-2" disabled={busy} onClick={genie.clear}>New chat</button>}
+        {messages.length > 0 && <button className="btn text-sm max-sm:px-2" disabled={busy} onClick={() => { genie.clear(); focusGenie(input.current); }}>New chat</button>}
         {profile && <button className="btn-quiet text-sm max-sm:px-3" onClick={() => setEditing(true)}>{DIET[profile.diet]}, {profile.city}</button>}
         <Link href="/orders" className="btn text-sm max-sm:px-2">Orders</Link>
         <button className="btn text-sm max-sm:hidden" onClick={() => void signOut()}>Sign out</button>
@@ -84,8 +91,8 @@ export default function ChatApp() {
         <div className="max-h-[50dvh] overflow-y-auto pt-3">{side}</div>
       </details>
 
-      <main className="flex min-h-0 flex-col px-4 pb-4">
-        <Conversation genie={genie} onChange={() => input.current?.focus()} className="flex-1 py-4" empty={
+      <main data-genie className="flex min-h-0 flex-col px-4 pb-4">
+        <Conversation genie={genie} input={input} className="flex-1 py-4" empty={
           <div className="grid min-h-full content-center justify-items-start gap-5">
             <h1 className="font-display text-4xl text-balance sm:text-6xl">What are you hungry for?</h1>
             {ideas && (

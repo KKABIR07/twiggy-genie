@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { SESSION_COOKIE, backend } from "@/lib/backend";
 import { isLanguage } from "@/lib/language";
-import { allowVoice } from "@/lib/limits";
+import { addressOf, allowVoice } from "@/lib/limits";
 import { cleanTranscript } from "@/lib/transcript";
 import { isWav } from "@/lib/wav";
 
@@ -14,7 +14,7 @@ export async function POST(req: Request) {
   if (Number(req.headers.get("content-length") ?? 0) > MAX_BYTES) return fail(413, "That was too long. Keep it under 20 seconds.");
   const audio = await req.arrayBuffer();
   if (audio.byteLength > MAX_BYTES || !isWav(audio)) return fail(400, "That recording could not be read.");
-  if (!allowVoice(token)) return fail(429, "That's a lot of voice messages. Please wait a few minutes or type.");
+  if (!allowVoice(token, addressOf(req.headers))) return fail(429, "That's a lot of voice messages. Please wait a few minutes or type.");
 
   const before = new URL(req.url).searchParams.get("before");
   try {

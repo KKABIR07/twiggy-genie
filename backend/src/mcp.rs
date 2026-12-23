@@ -3,7 +3,8 @@
 use crate::{
     auth::{self, AuthUser},
     commerce::{
-        self, AddToCartInput, Cart, Menu, Order, PlaceResult, Preview, SearchInput, SearchResults,
+        self, AddToCartInput, Cart, Menu, Order, PlaceResult, Preview, PreviewInput, SearchInput,
+        SearchResults,
     },
     error::AppError,
     http::AppState,
@@ -22,8 +23,9 @@ use rmcp::{
         StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
     },
 };
-use schemars::JsonSchema;
-use serde::Deserialize;
+use schemars::{JsonSchema, Schema, SchemaGenerator};
+use serde::{Deserialize, Deserializer, de::DeserializeOwned};
+use serde_json::Value;
 use sqlx::PgPool;
 
 const INSTRUCTIONS: &str = "Twiggy food delivery. Flow: search_restaurants, add_to_cart, \
@@ -44,6 +46,69 @@ fn reply<T>(result: Result<T, AppError>) -> Result<Json<T>, String> {
         }
         serde_json::json!({ "error": { "code": e.code(), "message": e.to_string() } }).to_string()
     })
+}
+
+/// Tool arguments. Forgives the harmless differences between AI clients ("2" for 2, 300.0 for
+/// 300) and keeps the reason when the arguments are wrong, so the reply is a coded error.
+struct Args<T>(Result<T, String>);
+
+const NUMBERS: [&str; 9] = [
+    "quantity",
+    "qty",
+    "max_price",
+    "min_rating",
+    "max_eta",
+    "max_eta_minutes",
+    "min_spice",
+    "max_spice",
+    "limit",
+];
+const FLAGS: [&str; 5] = ["veg_only", "veg", "is_veg", "include_closed", "replace_cart"];
+
+fn forgive(key: &str, value: &mut Value) {
+    let text = value.as_str().map(|s| s.trim().to_string());
+    if NUMBERS.contains(&key) {
+        let number = value.as_f64().or_else(|| text.and_then(|t| t.parse().ok()));
+        match number {
+            Some(n) if n.fract() == 0.0 && n.abs() < 1e9 => *value = Value::from(n as i64),
+            Some(n) if n.is_finite() => *value = Value::from(n),
+            _ => {}
+        }
+    } else if FLAGS.contains(&key) {
+        if let Some(flag) = text.and_then(|t| t.to_lowercase().parse::<bool>().ok()) {
+            *value = Value::Bool(flag);
+        }
+    } else if key == "exclude_allergens"
+        && let Some(list) = text
+    {
+        *value = list.split(',').map(str::trim).filter(|a| !a.is_empty()).collect();
+    }
+}
+
+impl<'de, T: DeserializeOwned> Deserialize<'de> for Args<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut value = Value::deserialize(deserializer)?;
+        if let Some(fields) = value.as_object_mut() {
+            fields.iter_mut().for_each(|(key, v)| forgive(key, v));
+        }
+        Ok(Self(serde_json::from_value(value).map_err(|e| e.to_string())))
+    }
+}
+
+/// Clients see exactly the schema of the arguments themselves.
+impl<T: JsonSchema> JsonSchema for Args<T> {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        T::schema_name()
+    }
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        T::json_schema(generator)
+    }
+}
+
+impl<T> Args<T> {
+    fn read(self) -> Result<T, String> {
+        reply(self.0.map_err(AppError::Invalid)).map(|Json(input)| input)
+    }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -102,9 +167,9 @@ impl TwiggyMcp {
     async fn search_restaurants(
         &self,
         Extension(parts): Extension<http::request::Parts>,
-        Parameters(input): Parameters<SearchInput>,
+        Parameters(input): Parameters<Args<SearchInput>>,
     ) -> Result<Json<SearchResults>, String> {
-        reply(commerce::search(&self.pool, caller(&parts)?, input).await)
+        reply(commerce::search(&self.pool, caller(&parts)?, input.read()?).await)
     }
 
     /// Full menu of one restaurant. Dishes with allowed_for_you false cannot be ordered by this user.
@@ -112,9 +177,9 @@ impl TwiggyMcp {
     async fn get_menu(
         &self,
         Extension(parts): Extension<http::request::Parts>,
-        Parameters(input): Parameters<MenuInput>,
+        Parameters(input): Parameters<Args<MenuInput>>,
     ) -> Result<Json<Menu>, String> {
-        reply(commerce::menu(&self.pool, caller(&parts)?, &input.restaurant_id).await)
+        reply(commerce::menu(&self.pool, caller(&parts)?, &input.read()?.restaurant_id).await)
     }
 
     /// Add a dish to the cart, change its quantity, or remove it (mode "set", quantity 0). To swap a dish, remove the old one and add the new one. Does not order anything.
@@ -127,9 +192,9 @@ impl TwiggyMcp {
     async fn add_to_cart(
         &self,
         Extension(parts): Extension<http::request::Parts>,
-        Parameters(input): Parameters<AddToCartInput>,
+        Parameters(input): Parameters<Args<AddToCartInput>>,
     ) -> Result<Json<Cart>, String> {
-        reply(commerce::add_to_cart(&self.pool, caller(&parts)?, input).await)
+        reply(commerce::add_to_cart(&self.pool, caller(&parts)?, input.read()?).await)
     }
 
     /// Show the current cart with total, delivery time and any warnings.
@@ -141,7 +206,7 @@ impl TwiggyMcp {
         reply(commerce::view_cart(&self.pool, caller(&parts)?).await)
     }
 
-    /// Check the cart and get a confirmation id valid for 10 minutes. Orders nothing. Show the result to the user and wait for their yes.
+    /// Check the cart and get a confirmation id valid for 10 minutes. Orders nothing. Pass diet or exclude_allergens if the user stated any in the chat. Show the result to the user and wait for their yes.
     #[tool(annotations(
         title = "Preview order",
         read_only_hint = false,
@@ -151,8 +216,9 @@ impl TwiggyMcp {
     async fn preview_order(
         &self,
         Extension(parts): Extension<http::request::Parts>,
+        Parameters(input): Parameters<Args<PreviewInput>>,
     ) -> Result<Json<Preview>, String> {
-        reply(commerce::preview_order(&self.pool, caller(&parts)?).await)
+        reply(commerce::preview_order(&self.pool, caller(&parts)?, input.read()?).await)
     }
 
     /// Place the previewed order. Call only after the user has seen the preview and clearly agreed. Totals above Rs 2000 return a new confirmation id and need a second yes.
@@ -165,9 +231,12 @@ impl TwiggyMcp {
     async fn place_order(
         &self,
         Extension(parts): Extension<http::request::Parts>,
-        Parameters(input): Parameters<PlaceInput>,
+        Parameters(input): Parameters<Args<PlaceInput>>,
     ) -> Result<Json<PlaceResult>, String> {
-        reply(commerce::place_order(&self.pool, caller(&parts)?, &input.confirmation_id).await)
+        reply(
+            commerce::place_order(&self.pool, caller(&parts)?, &input.read()?.confirmation_id)
+                .await,
+        )
     }
 
     /// Current status and history of an order. Uses the latest order when no id is given.
@@ -175,9 +244,12 @@ impl TwiggyMcp {
     async fn track_order(
         &self,
         Extension(parts): Extension<http::request::Parts>,
-        Parameters(input): Parameters<TrackInput>,
+        Parameters(input): Parameters<Args<TrackInput>>,
     ) -> Result<Json<Order>, String> {
-        reply(commerce::track_order(&self.pool, caller(&parts)?, input.order_id.as_deref()).await)
+        reply(
+            commerce::track_order(&self.pool, caller(&parts)?, input.read()?.order_id.as_deref())
+                .await,
+        )
     }
 
     /// Cancel an order. Possible only until the restaurant starts preparing it.
@@ -190,9 +262,9 @@ impl TwiggyMcp {
     async fn cancel_order(
         &self,
         Extension(parts): Extension<http::request::Parts>,
-        Parameters(input): Parameters<CancelInput>,
+        Parameters(input): Parameters<Args<CancelInput>>,
     ) -> Result<Json<Order>, String> {
-        reply(commerce::cancel_order(&self.pool, caller(&parts)?, &input.order_id).await)
+        reply(commerce::cancel_order(&self.pool, caller(&parts)?, &input.read()?.order_id).await)
     }
 }
 

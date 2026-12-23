@@ -37,3 +37,54 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+  # A real build of the site, with a pretend backend and model inside the browser.
+  browser:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: |
+          npx next start -p 3200 &
+          timeout 60 bash -c 'until curl -fs -o /dev/null http://localhost:3200/start; do sleep 1; done'
+          npx playwright test --grep @mock --retries 1
+  # voice and speech download large models, so only their code is tested here.
+  engines:
+    runs-on: ubuntu-latest
+    strategy: { matrix: { folder: [voice, speech] } }
+    defaults: { run: { working-directory: "${{ matrix.folder }}" } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12" }
+      - run: pip install "$(grep '^numpy==' requirements.txt)"
+      - run: python -m unittest -v
+  images:
+    runs-on: ubuntu-latest
+    strategy: { matrix: { folder: [backend, web] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.folder }}
+          cache-from: type=gha,scope=${{ matrix.folder }}
+          cache-to: type=gha,scope=${{ matrix.folder }},mode=max
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm audit --omit=dev --audit-level=high
+        working-directory: web
+      - uses: actions/cache@v6
+        id: tool
+        with: { path: ~/.cargo/bin/cargo-audit, key: cargo-audit-0.23.0 }
+      - if: steps.tool.outputs.cache-hit != 'true'
+        run: cargo install cargo-audit --version 0.23.0 --locked
+      - run: cargo audit
+        if: always()
+        working-directory: backend

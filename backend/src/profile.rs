@@ -50,6 +50,50 @@ impl Diet {
     }
 }
 
+/// "cashew nuts" or "soy sauce": judged by the words inside. A phrase with no known word is kept.
+fn from_phrase(phrase: &str) -> Vec<String> {
+    let has = |part: &str| phrase.contains(part);
+    let mut found = Vec::new();
+    for (label, parts) in [
+        ("shellfish", &["shellfish", "shell_fish", "prawn", "shrimp", "crab", "lobster"][..]),
+        ("peanut", &["peanut", "groundnut", "ground_nut", "moongphali", "mungfali"]),
+        (
+            "tree_nut",
+            &[
+                "treenut",
+                "tree_nut",
+                "cashew",
+                "almond",
+                "walnut",
+                "pistachio",
+                "hazelnut",
+                "pecan",
+                "kaju",
+                "badam",
+                "pista",
+            ],
+        ),
+        (
+            "dairy",
+            &[
+                "dairy", "milk", "lactose", "cheese", "paneer", "ghee", "curd", "yogurt",
+                "yoghurt", "dahi", "doodh", "cream", "whey", "casein",
+            ],
+        ),
+        ("egg", &["egg_", "eggs", "_egg", "anda", "mayonnaise"]),
+        ("gluten", &["gluten", "wheat", "maida", "atta", "semolina", "barley"]),
+        ("soy", &["soy", "tofu"]),
+    ] {
+        if parts.iter().any(|p| has(p)) {
+            found.push(label.to_string());
+        }
+    }
+    if found.is_empty() && phrase.split('_').any(|w| w == "nut" || w == "nuts") {
+        return vec!["peanut".into(), "tree_nut".into()];
+    }
+    if found.is_empty() { vec![phrase.to_string()] } else { found }
+}
+
 /// Maps everyday words to dataset allergens. Unknown words are kept, never dropped,
 /// so later checks can still act on them.
 pub fn normalize_allergens(raw: &[String]) -> Result<Vec<String>, AppError> {
@@ -79,7 +123,10 @@ pub fn normalize_allergens(raw: &[String]) -> Result<Vec<String>, AppError> {
             | "crustaceans" => &["shellfish"],
             "seafood" => &["shellfish", "fish"],
             "soy" | "soya" | "soybean" | "tofu" => &["soy"],
-            other => &[other],
+            other => {
+                out.extend(from_phrase(other));
+                continue;
+            }
         };
         out.extend(mapped.iter().map(|s| s.to_string()));
     }
@@ -92,8 +139,9 @@ pub fn normalize_allergens(raw: &[String]) -> Result<Vec<String>, AppError> {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ProfileInput {
     pub diet: String,
+    /// Null means none, the same as leaving it out.
     #[serde(default)]
-    pub allergens: Vec<String>,
+    pub allergens: Option<Vec<String>>,
     pub city: String,
     #[serde(default)]
     pub address_line: Option<String>,
@@ -145,7 +193,7 @@ pub async fn save(
     input: &ProfileInput,
 ) -> Result<(), AppError> {
     let diet = Diet::parse(&input.diet)?;
-    let allergens = normalize_allergens(&input.allergens)?;
+    let allergens = normalize_allergens(input.allergens.as_deref().unwrap_or_default())?;
     let budget = input.budget.unwrap_or(DEFAULT_BUDGET);
     if !(1..=100_000).contains(&budget) {
         return Err(AppError::Invalid("budget must be between 1 and 100000 rupees".into()));
@@ -241,6 +289,15 @@ mod tests {
         assert_eq!(norm(&["Peanuts", "MILK", "tree nut"]), ["dairy", "peanut", "tree_nut"]);
         assert_eq!(norm(&["nuts", "peanut"]), ["peanut", "tree_nut"]);
         assert_eq!(norm(&["none", " "]), Vec::<String>::new());
+    }
+
+    #[test]
+    fn phrases_are_judged_by_the_words_inside() {
+        assert_eq!(norm(&["cashew nuts"]), ["tree_nut"]);
+        assert_eq!(norm(&["treenuts", "peanut butter"]), ["peanut", "tree_nut"]);
+        assert_eq!(norm(&["soy sauce", "milk products", "eggs"]), ["dairy", "egg", "soy"]);
+        assert_eq!(norm(&["nut allergy"]), ["peanut", "tree_nut"]);
+        assert_eq!(norm(&["coconut", "eggplant"]), ["coconut", "eggplant"]);
     }
 
     #[test]

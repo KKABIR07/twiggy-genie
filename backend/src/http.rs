@@ -93,7 +93,7 @@ async fn add_item(
 }
 
 async fn preview(State(s): State<AppState>, user: AuthUser) -> Reply<commerce::Preview> {
-    commerce::preview_order(&s.pool, user.id).await.map(Json)
+    commerce::preview_order(&s.pool, user.id, Default::default()).await.map(Json)
 }
 
 #[derive(Deserialize)]

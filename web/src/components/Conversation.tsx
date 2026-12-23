@@ -1,15 +1,18 @@
 "use client";
 
 import type { UIMessage } from "ai";
-import { useEffect, useRef, type ReactNode } from "react";
+import Link from "next/link";
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { cardsIn, type Card } from "@/lib/cards";
 import type { PlaceResult, Preview, ToolError } from "@/lib/types";
 import { DishMenu } from "./DishMenu";
+import { focusGenie } from "./focus";
 import { LampArt } from "./LampArt";
 import { LiveStatus, PreviewCard } from "./OrderCards";
 import { ToolStep } from "./ToolStep";
 import type { Genie } from "./useGenie";
 
+const NEAR_PX = 80;
 const isError = (x: unknown): x is ToolError => !!(x as ToolError | null)?.error;
 
 function lastPreview(messages: UIMessage[]): Preview | undefined {
@@ -45,22 +48,35 @@ function Menu({ message, genie, active }: { message: UIMessage; genie: Genie; ac
   return cards.length > 0 && <DishMenu cards={cards} genie={genie} active={active} />;
 }
 
-export function Conversation({ genie, onChange, empty, className = "" }: { genie: Genie; onChange: () => void; empty?: ReactNode; className?: string }) {
-  const { messages, busy, status, error, order, send } = genie;
+export function Conversation({ genie, input, empty, className = "" }: { genie: Genie; input: RefObject<HTMLElement | null>; empty?: ReactNode; className?: string }) {
+  const { messages, busy, status, error, orders, send } = genie;
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  /** Whether the reader is at the end. Someone reading further up is not pulled down by new text. */
+  const near = useRef(true);
+  const sent = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
     const view = box.current;
     if (!view) return;
+    const last = messages.at(-1);
+    if (last?.role === "user" && last.id !== sent.current) {
+      sent.current = last.id;
+      near.current = true;
+    }
+    if (!near.current) return;
     // A picture menu is taller than the screen, so show it from its start, not its end.
     const latest = view.querySelector<HTMLElement>("[data-latest]");
     const menu = latest?.querySelector("[data-testid=dish-menu]");
     if (menu && latest) view.scrollTop += latest.getBoundingClientRect().top - view.getBoundingClientRect().top;
     else view.scrollTop = view.scrollHeight;
   }, [messages, status]);
+  // Buttons such as "Yes, place the order" disappear once pressed.
+  useEffect(() => {
+    if (status === "submitted" && document.activeElement === document.body) focusGenie(input.current);
+  }, [status, input]);
   const lastId = messages.at(-1)?.id;
 
   return (
-    <div ref={box} className={`overflow-y-auto ${className}`} role="log" aria-label="Conversation" tabIndex={0}>
+    <div ref={box} onScroll={(e) => { const v = e.currentTarget; near.current = v.scrollHeight - v.scrollTop - v.clientHeight < NEAR_PX; }} className={`overflow-y-auto ${className}`} role="log" aria-label="Conversation" tabIndex={0}>
       {messages.length === 0 && empty}
       <div className="grid gap-5 pb-4">
         {messages.map((m) => m.role === "user" ? (
@@ -74,7 +90,7 @@ export function Conversation({ genie, onChange, empty, className = "" }: { genie
               if (part.type !== "dynamic-tool") return null;
               const active = m.id === lastId && !busy;
               const card = (preview: Preview, second = false) => (
-                <PreviewCard preview={preview} active={active} second={second} onYes={() => send("Yes, place the order")} onChange={onChange} />
+                <PreviewCard preview={preview} active={active} second={second} onYes={() => send("Yes, place the order")} onChange={() => input.current?.focus()} />
               );
               let extra = null;
               if (part.state === "output-available" && !isError(part.output)) {
@@ -85,7 +101,7 @@ export function Conversation({ genie, onChange, empty, className = "" }: { genie
                   if (preview) extra = card(preview, true);
                 } else if (part.toolName === "place_order") {
                   const placed = (part.output as PlaceResult).order;
-                  const current = placed && order?.order_id === placed.order_id ? order : placed;
+                  const current = orders.find((o) => o.order_id === placed?.order_id) ?? placed;
                   if (current) extra = <LiveStatus order={current} />;
                 }
               }
@@ -97,7 +113,9 @@ export function Conversation({ genie, onChange, empty, className = "" }: { genie
         {status === "submitted" && <p className="flex items-center gap-3 text-ink-soft"><LampArt className="lamp-busy w-11 text-action" /> Genie is thinking</p>}
         {error && (
           <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-nonveg p-3">
-            <span>{readable(error)}</span><button className="btn-quiet" onClick={genie.retry}>Try again</button>
+            {genie.alreadyOrdered
+              ? <span>Your order was placed, but the rest of the reply was lost. See <Link href="/orders" className="underline underline-offset-4">your orders</Link>.</span>
+              : <><span>{readable(error)}</span><button className="btn-quiet" onClick={genie.retry}>Try again</button></>}
           </div>
         )}
       </div>
