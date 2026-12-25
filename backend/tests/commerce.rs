@@ -420,3 +420,31 @@ async fn sentences_in_the_query_become_filters(pool: PgPool) {
         assert!(d["veg_type"] == "veg" && d["eta_minutes"].as_i64() <= Some(30), "{d}");
     }
 }
+
+#[sqlx::test]
+async fn everyday_wording_finds_what_the_plain_name_finds(pool: PgPool) {
+    let app = app(&pool).await;
+    let profile = json!({"diet": "nonveg", "allergens": [], "city": "Mumbai"});
+    let (_, body) = call(&app, "POST", "/api/eval/token", None, profile).await;
+    let token = body["token"].as_str().unwrap().to_string();
+    let search = async |body: Value| call(&app, "POST", "/api/search", Some(&token), body).await.1;
+    let total =
+        async |query: &str| search(json!({"query": query})).await["total_matching_dishes"].clone();
+
+    let plain = total("chicken biryani").await;
+    assert_eq!(plain, 23);
+    for query in ["chicken biryani for two", "two chicken biryanis", "chicken biryani for 4 people"]
+    {
+        assert_eq!(total(query).await, plain, "{query}");
+    }
+    let mild = search(json!({"query": "biryani", "max_spice": 2})).await;
+    assert_ne!(mild["total_matching_dishes"], 0);
+    assert_eq!(total("less spicy biryani").await, mild["total_matching_dishes"]);
+    let place = total("Dosa Cafe 8").await;
+    assert_ne!(place, 0);
+    assert_eq!(total("order from Dosa Cafe 8").await, place);
+
+    let (status, bad) =
+        call(&app, "POST", "/api/cart/items", Some(&token), json!({"dish_id": "D0001\u{0}"})).await;
+    assert_eq!((status, &bad["error"]["code"]), (400, &json!("INVALID_INPUT")));
+}

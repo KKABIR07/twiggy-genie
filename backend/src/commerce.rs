@@ -226,7 +226,7 @@ enum Sentence {
 
 /// Some clients put the whole request in `query`: "something spicy under 300".
 fn read_sentence(input: &SearchInput) -> Sentence {
-    const FILLER: [&str; 41] = [
+    const FILLER: [&str; 42] = [
         "a",
         "am",
         "an",
@@ -243,6 +243,7 @@ fn read_sentence(input: &SearchInput) -> Sentence {
         "find",
         "food",
         "for",
+        "from",
         "get",
         "good",
         "i",
@@ -269,6 +270,8 @@ fn read_sentence(input: &SearchInput) -> Sentence {
         "with",
         "rs",
     ];
+    const NUMBERS: [&str; 10] =
+        ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
     let all = words(input.query.as_deref().unwrap_or_default());
     if all.iter().any(|w| {
         matches!(w.as_str(), "no" | "not" | "without" | "avoid" | "free" | "allergic" | "allergy")
@@ -293,6 +296,19 @@ fn read_sentence(input: &SearchInput) -> Sentence {
                 meaning.push(format!("max_price {n}"));
                 i += 1;
             }
+            // "for two", "for 4 people". Other digits stay: "Dosa Cafe 8" is a name.
+            ("for", Some(_)) => {
+                i += 1;
+                if all.get(i + 1).is_some_and(|w| w == "people" || w == "person") {
+                    i += 1;
+                }
+            }
+            // `words` cuts "less" short, as if it were a plural.
+            ("le", _) if all.get(i + 1).is_some_and(|w| w == "spicy" || w == "hot") => {
+                filters.max_spice = Some(filters.max_spice.map_or(2, |m| m.min(2)));
+                meaning.push("max_spice 2".into());
+                i += 1;
+            }
             ("spicy" | "hot", _) => {
                 filters.min_spice = Some(filters.min_spice.map_or(3, |m| m.max(3)));
                 meaning.push("min_spice 3".into());
@@ -309,7 +325,7 @@ fn read_sentence(input: &SearchInput) -> Sentence {
                 filters.diet = Some("jain".into());
                 meaning.push("diet jain".into());
             }
-            (word, _) if FILLER.contains(&word) => {}
+            (word, _) if FILLER.contains(&word) || NUMBERS.contains(&word) => {}
             (word, _) => rest.push(word.to_string()),
         }
         i += 1;

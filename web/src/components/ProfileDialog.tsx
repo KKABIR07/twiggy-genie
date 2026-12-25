@@ -34,13 +34,13 @@ export function ProfileDialog({ profile, contact, onClose, onSaved, onSignOut }:
         <ProfileFields profile={profile} />
         <label className="font-semibold">Delivery address<input name="address_line" maxLength={200} defaultValue={profile.address_line} className="input mt-1 font-normal" /></label>
         <ContactFields contact={contact} />
+        {message && <p role="alert" className="rounded-lg border border-nonveg px-4 py-2">{message}</p>}
         <button className="btn-main">Save profile</button>
       </form>
       <hr className="my-6 border-line" />
       <h3 className="text-lg font-bold">Order from another assistant</h3>
       <p className="mb-3 text-ink-soft">Connect Claude, Cursor or any MCP client with your own token.</p>
       <Link href="/connect" className="btn-quiet">MCP and tokens</Link>
-      {message && <p role="alert" className="mt-4 rounded-lg border border-nonveg px-4 py-2">{message}</p>}
     </dialog>
   );
 }
