@@ -370,6 +370,11 @@ test("the contact can be changed in the profile", { tag: "@mock" }, async ({ pag
   await openChat(page);
   await page.getByRole("button", { name: "Everything, Pune" }).click();
   await expect(page.getByLabel("Phone")).toHaveValue("+919876543210");
+  await page.getByLabel("Phone").fill("123");
+  world.refuse = "enter a 10-digit mobile number";
+  await page.getByRole("button", { name: "Save profile" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "10-digit" })).toBeInViewport();
+  world.refuse = "";
   await page.getByLabel("Phone").fill("91234 56789");
   await page.getByRole("button", { name: "Save profile" }).click();
   await expect.poll(() => world.contact).toEqual({ email: "asha@example.com", phone: "91234 56789" });
@@ -624,3 +629,10 @@ for (const width of [320, 390]) {
     }
   });
 }
+
+test("a wrong address leads back to the site", { tag: "@mock" }, async ({ page }) => {
+  await mock(page);
+  expect((await page.goto("/nope"))?.status()).toBe(404);
+  await page.getByRole("link", { name: "Go to the front page" }).click();
+  await expect(page.getByLabel("What do you feel like eating?")).toBeVisible();
+});

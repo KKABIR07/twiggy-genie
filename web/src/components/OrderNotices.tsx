@@ -7,7 +7,8 @@ import type { Feedback, Order } from "@/lib/types";
 import { FeedbackForm } from "./FeedbackForm";
 
 const CHECK_MS = 10_000;
-const PLACED_SECONDS = 15;
+/** On a phone it covers the tracker, where an order can be cancelled for two minutes. */
+const PLACED_SECONDS = 8;
 const THANKS_SECONDS = 4;
 const ALERTS = "genie:alerts";
 

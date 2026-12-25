@@ -13,9 +13,9 @@ test("3D dishes react to the pointer", async ({ page }) => {
   await page.goto("/");
   const stage = page.getByTestId("stage");
   await expect(stage.locator("canvas")).toBeVisible();
-  await page.getByRole("button", { name: "Veg dum biryani for two" }).hover();
+  await page.getByRole("button", { name: "A rice dish for two" }).hover();
   // Test browsers draw 3D without a graphics card, so the first frame can take a while.
-  await expect(stage.getByText("Contains tree nuts.")).toBeVisible({ timeout: 20_000 });
+  await expect(stage.getByText("From jeera rice to biryani, by city.")).toBeVisible({ timeout: 20_000 });
   const box = (await stage.boundingBox())!;
   await expect(async () => {
     for (const x of [0.5, 0.55, 0.6]) {

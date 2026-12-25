@@ -90,7 +90,7 @@ export default function ConnectApp() {
           <Snippet label="Server address" text={MCP_URL} />
           <Snippet label="Claude Code" text={`claude mcp add --transport http twiggy ${MCP_URL} --header "Authorization: Bearer ${shown}"`} />
           <Snippet label="Cursor (.cursor/mcp.json)" text={JSON.stringify({ mcpServers: { twiggy: { url: MCP_URL, headers: { Authorization: `Bearer ${shown}` } } } }, null, 2)} />
-          <p className="text-ink-soft">Then ask it something like &ldquo;Find me a veg biryani under ₹300 on Twiggy&rdquo;.</p>
+          <p className="text-ink-soft">Then ask it something like &ldquo;Find me something spicy under ₹300 on Twiggy&rdquo;.</p>
         </section>
       </main>
     </div>

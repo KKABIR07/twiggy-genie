@@ -61,6 +61,10 @@ impl AppError {
 
 impl From<sqlx::Error> for AppError {
     fn from(error: sqlx::Error) -> Self {
+        // PostgreSQL text cannot hold a zero byte, so this is the caller's mistake.
+        if error.as_database_error().and_then(|e| e.code()).is_some_and(|c| c == "22021") {
+            return Self::Invalid("text must not contain a zero byte".into());
+        }
         Self::Internal(error.to_string())
     }
 }
