@@ -8,6 +8,32 @@ Order food by asking. Genie finds a dish that fits your diet, allergies and budg
 
 Rust (Axum, SQLx, rmcp), Next.js, PostgreSQL and Claude Sonnet 5.6. Restaurants and deliveries are simulated.
 
+## Test logins
+
+| Email | Password | Profile |
+|---|---|---|
+| `judge-veg@example.com` | `twiggy-demo-2026` | Veg, peanut allergy, Bengaluru |
+| `judge-nonveg@example.com` | `twiggy-demo-2026` | Eats everything, egg allergy, Mumbai |
+
+These accounts are public, so their carts and orders are shared by everyone who uses them. For a clean start, choose "Try as guest" or create an account. No email is sent to `example.com` addresses.
+
+## Feature status
+
+| Requirement | Status | Where |
+|---|---|---|
+| M1 Auth and profile | Done | `backend/src/auth.rs`, `profile.rs` |
+| M2 Commerce API and order simulator | Done | `backend/src/commerce.rs` |
+| M3 MCP server, 8 tools | Done | `backend/src/mcp.rs` |
+| M4 Genie agent | Done | `web/src/lib/genie.ts` |
+| M5 Guardrails in code | Done | `backend/src/rules.rs`, `web/src/lib/guard.ts` |
+| M6 Evals | Done, all 40 intents plus 19 of our own | `web/evals/` |
+| G1 Streaming and tool trace | Done | `web/src/components/ToolStep.tsx` |
+| G2 "My usual" | Done | `web/src/lib/genie.ts` |
+| G3 Live tracking in the chat | Done | `web/src/app/api/track` |
+| Bonus: voice, Hinglish, group orders, time and weather | Done | `voice/`, `speech/`, `backend/src/group.rs`, `web/src/lib/weather.ts` |
+
+Not done: password reset, email verification and a geocoder. See [Known limits](ARCHITECTURE.md#known-limits).
+
 ## Connect an MCP client
 
 Get a test token. Every call creates a fresh user with that profile:
@@ -138,6 +164,21 @@ Voice needs the engines in `voice/` and `speech/`. To use them locally, build bo
 ## Deploy
 
 `DEPLOY_KEY=<ssh key> ./scripts/deploy.sh` sends the commit on `origin/main` to the server, builds it with Docker Compose and checks its health. If it is not healthy, the previous release comes back by itself. Caddy handles HTTPS. The database is backed up nightly and before each deploy, on the same server. Setup, rollback and restore: [docs/OPERATIONS.md](docs/OPERATIONS.md).
+
+## AI usage log
+
+This project was built with Claude Code, and AI wrote most of the code, tests and documents. The owner set the goals, made the decisions below, tried the live site and approved the releases.
+
+| Part | What AI did | What the owner decided or found |
+|---|---|---|
+| Design | Compared options and wrote the plan | Rust, Next.js and PostgreSQL; Claude as the model; own server |
+| Backend, MCP server and website | Wrote the code and tests | Scope, and a redesign of the look |
+| Evals | Wrote the cases and the grader, ran them, and found that the grader was too lenient | Approved the hardening plan that followed |
+| Reviews | Separate AI agents audited the code, the live MCP server and the website; their findings were reproduced before fixing | Asked for the audits |
+| Order emails, feedback, MCP page | Wrote the code and set up sending | Asked for guest contact details, cancellation emails and an easy way to get a token; noticed that the front page looked signed out |
+| Food photography | Generated with Higgsfield | |
+
+AI inside the product: Claude Sonnet 5.6 runs Genie. Whisper, IndicConformer and Zipformer recognise speech, and Kokoro speaks.
 
 ## Contact
 

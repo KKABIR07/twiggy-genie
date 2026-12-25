@@ -42,9 +42,31 @@ One idea shapes the design: **the model may be wrong, so it is never the thing t
 
 An id is 256 random bits. Only its hash is stored, with the user, cart version, total and expiry. `place_order` locks the user's cart row, then checks that the id belongs to this user, is unused and unexpired, and that the cart version and total still match. It then rechecks every rule before inserting the order. Any cart or profile change raises the version, which voids earlier ids. Simultaneous calls queue on the lock, so only one can succeed, and a unique index on the order backs that up.
 
-## Data
+## Data model
 
-`users`, `profiles`, `tokens`, `restaurants`, `dishes`, `carts`, `cart_items`, `confirmations`, `orders`, `order_items`, `group_links`, `group_adds`, `feedback`, `contacts`, `order_contacts`, `order_mail`, `rate_links`. Passwords use Argon2. Tokens, confirmation ids and group codes are stored only as SHA-256 hashes, which is enough because they are long and random.
+```mermaid
+erDiagram
+    users ||--|| profiles : "diet, allergens, city, budget"
+    users ||--o{ tokens : "session or MCP"
+    users ||--o| contacts : "email, phone"
+    users ||--o| carts : has
+    users ||--o{ confirmations : "single use, 10 minutes"
+    users ||--o{ orders : places
+    users ||--o{ group_links : shares
+    group_links ||--o{ group_adds : "who added what"
+    restaurants ||--o{ dishes : sells
+    restaurants ||--o{ orders : receives
+    carts ||--o{ cart_items : holds
+    dishes ||--o{ cart_items : "is in"
+    confirmations ||--o| orders : allows
+    orders ||--|{ order_items : "name and price when ordered"
+    orders ||--o| feedback : "1 to 5 stars"
+    orders ||--o| order_contacts : "contact when ordered"
+    order_contacts ||--o{ order_mail : "emails to send"
+    orders ||--o{ rate_links : "from the delivered email"
+```
+
+The tables are in [backend/migrations](backend/migrations). A cart has a `version` that rises with every change, which is what voids an old confirmation. Passwords use Argon2. Tokens, confirmation ids and group codes are stored only as SHA-256 hashes, which is enough because they are long and random.
 
 Order status is calculated from `placed_at` instead of being updated by a worker. It survives restarts and cannot get stuck.
 
