@@ -18,7 +18,7 @@ curl -X POST https://twiggy.masumkabirbiswas.com/api/eval/token \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-`diet` is `veg`, `jain`, `eggetarian` or `nonveg`. Cities are Bengaluru, Chennai, Delhi, Hyderabad, Mumbai and Pune. With an account, you can also create a token under Profile on the site.
+`diet` is `veg`, `jain`, `eggetarian` or `nonveg`. Cities are Bengaluru, Chennai, Delhi, Hyderabad, Mumbai and Pune. With an account, you can also create a token on the [MCP page](https://twiggy.masumkabirbiswas.com/connect).
 
 Claude Code:
 

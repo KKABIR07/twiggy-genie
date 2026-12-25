@@ -33,7 +33,7 @@ const preview = result("preview_order", { confirmation_id: "c1", expires_at: "20
 
 /** Answers the page's own requests, and hands the test control over Genie's replies. */
 async function mock(page: Page) {
-  const world = { orders: [] as unknown[], feedback: [] as unknown[], reads: [] as string[], cart: cart(0) as unknown, contact: { email: "asha@example.com", phone: "+919876543210" } as unknown, session: true, auth: [] as unknown[], chats: [] as ChatBody[], posts: [] as { path: string; body: unknown }[], refuse: "" };
+  const world = { orders: [] as unknown[], feedback: [] as unknown[], reads: [] as string[], cart: cart(0) as unknown, contact: { email: "asha@example.com", phone: "+919876543210" } as unknown, session: true, guest: true, auth: [] as unknown[], chats: [] as ChatBody[], posts: [] as { path: string; body: unknown }[], refuse: "" };
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname.replace("/api/", "");
@@ -58,7 +58,7 @@ async function mock(page: Page) {
     }
     world.reads.push(path);
     if (!world.session) return route.fulfill({ status: 401, json: {} });
-    if (path === "twiggy/profile") return route.fulfill({ json: { diet: "nonveg", allergens: [], unverified_allergens: [], city: "Pune", address_line: "", budget: 500, guest: true } });
+    if (path === "twiggy/profile") return route.fulfill({ json: { diet: "nonveg", allergens: [], unverified_allergens: [], city: "Pune", address_line: "", budget: 500, guest: world.guest } });
     if (path === "twiggy/contact") return route.fulfill({ json: world.contact });
     if (path === "twiggy/cart") return route.fulfill({ json: world.cart });
     if (path === "twiggy/orders") return route.fulfill({ json: world.orders });
@@ -476,7 +476,8 @@ test("someone who left hears of the delivery on the front page, on a phone", { t
   const { world } = await mock(page);
   await page.goto("/");
   await page.waitForTimeout(1000);
-  expect(world.reads).toEqual([]);
+  // Only the top bar asks who is here. Nobody's orders are looked up.
+  expect(world.reads).toEqual(["twiggy/profile"]);
 
   world.orders = [order(1)];
   await page.goto("/orders");
@@ -560,3 +561,66 @@ test("the link in a delivered email opens the rating on any device", { tag: "@mo
   await expect(page.getByTestId("receipt")).toBeVisible();
   await expect(box).toHaveCount(0);
 });
+
+test("the front page knows who is signed in", { tag: "@mock" }, async ({ page }) => {
+  const { world } = await mock(page);
+  world.session = false;
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Site" });
+  await expect(nav.getByRole("link", { name: "Sign in" })).toBeVisible();
+  world.session = true;
+  await page.reload();
+  await expect(nav.getByRole("link", { name: "Dashboard" })).toHaveAttribute("href", "/chat");
+  await expect(nav.getByRole("link", { name: "Sign in" })).toHaveCount(0);
+  await nav.getByRole("link", { name: "MCP" }).click();
+  await page.waitForURL("**/connect");
+});
+
+test("a token needs an account, and the page says how to get one", { tag: "@mock" }, async ({ page }) => {
+  const { world } = await mock(page);
+  let made = 0;
+  await page.route("**/api/twiggy/mcp-token", (route) => { made += 1; return route.fulfill({ status: 201, json: { token: "twm_test" } }); });
+  const create = page.getByRole("button", { name: "Create token" });
+
+  world.session = false;
+  await page.goto("/connect");
+  await expect(page.getByText("Sign in first.")).toBeVisible();
+  await expect(create).toBeDisabled();
+  await page.getByRole("link", { name: "Create account" }).click();
+  await expect(page.getByLabel("Password")).toBeVisible();
+  await page.getByLabel("Email").fill("asha@example.com");
+  await page.getByLabel("Password").fill("correct horse");
+  await page.getByLabel("Phone").fill("98765 43210");
+  world.guest = false;
+  await page.getByRole("button", { name: "Create account" }).last().click();
+  // Straight back to where they were going.
+  await page.waitForURL("**/connect");
+  await create.click();
+  await expect(page.getByText("twm_test", { exact: true })).toBeVisible();
+  await expect(page.getByText(/claude mcp add .*Bearer twm_test/)).toBeVisible();
+  expect(made).toBe(1);
+
+  world.guest = true;
+  await page.reload();
+  await expect(page.getByText("a token needs an account")).toBeVisible();
+  await expect(create).toBeDisabled();
+  world.guest = false;
+  await page.getByLabel("Email").fill("asha@example.com");
+  await page.getByLabel("Password").fill("correct horse");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(create).toBeEnabled();
+});
+
+for (const width of [320, 390]) {
+  test(`the top bars fit a ${width} px phone when signed in`, { tag: "@mock" }, async ({ page }) => {
+    await page.setViewportSize({ width, height: 760 });
+    await mock(page);
+    for (const path of ["/", "/connect", "/orders", "/chat"]) {
+      await page.goto(path);
+      await expect(page.getByRole("link", { name: "Twiggy Genie" }).first()).toBeVisible();
+      await page.waitForTimeout(400);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(width);
+      if (path === "/" || path === "/connect") await page.screenshot({ path: `test-results/bar-${width}${path.replace("/", "-")}.png` });
+    }
+  });
+}

@@ -4,6 +4,7 @@ import { DishPhoto } from "@/components/DishPhoto";
 import { Gallery } from "@/components/Gallery";
 import { Hero } from "@/components/Hero";
 import { LampArt } from "@/components/LampArt";
+import { SiteNav } from "@/components/SiteNav";
 import { VoiceSection } from "@/components/VoiceSection";
 
 const PROMISES = [
@@ -19,8 +20,8 @@ export default function Home() {
         <Image src="/scene/backdrop.webp" alt="" fill priority unoptimized className="-z-10 object-cover object-right" />
         <div className="absolute inset-0 -z-10 bg-linear-to-b from-field-deep/60 via-transparent to-field" />
         <header className="mx-auto flex h-20 max-w-[90rem] items-center justify-between px-5 sm:px-8">
-          <Link href="/" className="flex items-center gap-3 font-display text-xl whitespace-nowrap max-sm:gap-2 max-sm:text-lg sm:text-2xl"><LampArt className="w-11 text-action max-sm:w-9" /> <span className="max-[359px]:sr-only">Twiggy Genie</span></Link>
-          <nav className="flex items-center gap-1 whitespace-nowrap"><Link href="/orders" className="btn max-sm:px-3"><span className="max-sm:sr-only">Your&nbsp;</span><span className="max-sm:capitalize">orders</span></Link><Link href="/start" className="btn-quiet max-sm:px-3">Sign in</Link></nav>
+          <Link href="/" className="flex items-center gap-3 font-display text-xl whitespace-nowrap max-sm:gap-2 max-sm:text-lg sm:text-2xl"><LampArt className="w-11 text-action max-sm:w-9" /> <span className="max-[439px]:sr-only">Twiggy Genie</span></Link>
+          <SiteNav />
         </header>
         <main><Hero /></main>
       </div>
@@ -71,7 +72,7 @@ export default function Home() {
         <div className="rounded-xl border border-line p-6">
           <p className="text-ink-soft">MCP server address</p>
           <code className="mt-1 block text-lg break-all">https://twiggy.masumkabirbiswas.com/mcp</code>
-          <p className="mt-3 text-ink-soft">Sign in, open Profile and choose &ldquo;Create token&rdquo;.</p>
+          <Link href="/connect" className="btn-main mt-5">Get your token</Link>
         </div>
       </section>
       <footer className="border-t border-line px-5 py-8 text-center text-sm text-ink-soft">

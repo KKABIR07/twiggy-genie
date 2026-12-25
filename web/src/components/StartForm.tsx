@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ContactFields, readContact } from "./ContactFields";
 import { ProfileFields, readProfile } from "./ProfileFields";
 
@@ -15,6 +15,12 @@ export function StartForm({ onDone, guestAction = ACTION.guest }: { onDone?: () 
   const [mode, setMode] = useState<Mode>("guest");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // A page that needs an account links straight to the right tab. Read afterwards, because this page is prerendered.
+  useEffect(() => {
+    const as = new URLSearchParams(location.search).get("as");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is only known in the browser
+    if (as === "signup" || as === "login") setMode(as);
+  }, []);
 
   async function submit(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -28,7 +34,7 @@ export function StartForm({ onDone, guestAction = ACTION.guest }: { onDone?: () 
       if (res.ok) {
         if (onDone) return await onDone();
         const next = new URLSearchParams(location.search).get("next");
-        return router.push(next === "/orders" ? next : "/chat");
+        return router.push(next === "/orders" || next === "/connect" ? next : "/chat");
       }
       setError((await res.json()).error?.message ?? "That didn't work. Try again.");
     } catch {

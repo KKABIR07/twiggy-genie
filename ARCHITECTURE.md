@@ -54,7 +54,7 @@ Placing an order copies the buyer's contact to `order_contacts` and adds two row
 
 The delivered email has a private link for rating that one order without signing in. Its secret comes after the `#`, so it is not in any server log when the page opens, and only its hash is stored.
 
-Emails and phone numbers never appear in MCP results, receipts, logs or anything given to the model. Because anyone can type any address, an address gets at most 20 emails a day, everyone together 300, and one internet address can save 100 contacts a day.
+Emails and phone numbers never appear in MCP results, receipts, logs or anything given to the model. Because anyone can type any address, an address gets at most 20 emails a day, everyone together 180, and one internet address can save 100 contacts a day.
 
 ## Choices and trade-offs
 

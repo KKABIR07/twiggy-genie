@@ -84,6 +84,8 @@ export default function ChatApp() {
         {messages.length > 0 && <button className="btn text-sm max-sm:px-2" disabled={busy} onClick={() => { genie.clear(); focusGenie(input.current); }}>New chat</button>}
         {profile && <button className="btn-quiet text-sm max-sm:px-3" onClick={() => setEditing(true)}>{DIET[profile.diet]}, {profile.city}</button>}
         <Link href="/orders" className="btn text-sm max-sm:px-2">Orders</Link>
+        {/* On a phone the bar is full, and the profile links there. */}
+        <Link href="/connect" className="btn text-sm max-sm:hidden">MCP</Link>
         <button className="btn text-sm max-sm:hidden" onClick={() => void signOut()}>Sign out</button>
       </header>
 

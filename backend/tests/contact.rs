@@ -230,10 +230,10 @@ async fn nobody_is_flooded_and_old_or_reserved_addresses_get_nothing(pool: PgPoo
         order(&app, &pool, &token).await;
     }
     assert_eq!(outbox(&pool).await.len(), 20);
-    // Sending was off for a day: what was missed stays unsent.
+    // Sending was off for over two hours: what was missed stays unsent.
     let late = join(&app, "late@mail-check.in").await;
     order(&app, &pool, &late).await;
-    later(&pool, 90_000.0).await;
+    later(&pool, 8_000.0).await;
     assert!(outbox(&pool).await.iter().all(|m| m.0 != "late@mail-check.in"));
 }
 
