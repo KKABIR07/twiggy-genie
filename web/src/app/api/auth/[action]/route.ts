@@ -4,7 +4,7 @@ import { SESSION_COOKIE, backend } from "@/lib/backend";
 const ROUTES: Record<string, string> = {
   signup: "/api/auth/signup",
   login: "/api/auth/login",
-  guest: "/api/eval/token",
+  guest: "/api/auth/guest",
   claim: "/api/auth/claim",
 };
 

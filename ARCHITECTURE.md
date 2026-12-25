@@ -44,9 +44,15 @@ An id is 256 random bits. Only its hash is stored, with the user, cart version, 
 
 ## Data
 
-`users`, `profiles`, `tokens`, `restaurants`, `dishes`, `carts`, `cart_items`, `confirmations`, `orders`, `order_items`, `group_links`, `group_adds`. Passwords use Argon2. Tokens, confirmation ids and group codes are stored only as SHA-256 hashes, which is enough because they are long and random.
+`users`, `profiles`, `tokens`, `restaurants`, `dishes`, `carts`, `cart_items`, `confirmations`, `orders`, `order_items`, `group_links`, `group_adds`, `feedback`, `contacts`, `order_contacts`, `order_mail`. Passwords use Argon2. Tokens, confirmation ids and group codes are stored only as SHA-256 hashes, which is enough because they are long and random.
 
 Order status is calculated from `placed_at` instead of being updated by a worker. It survives restarts and cannot get stuck.
+
+## Order emails
+
+Placing an order copies the buyer's contact to `order_contacts` and adds two rows to `order_mail`, in the same transaction. A task in the backend sends each when it is due, so a slow or broken mail server never delays or fails an order. A failed email is tried five times. Cancelled orders get no further email. A crash in the moment between sending and saving can repeat an email; it then carries the same message id.
+
+Emails and phone numbers never appear in MCP results, receipts, logs or anything given to the model. Because anyone can type any address, an address gets at most 20 emails a day, everyone together 300, and one internet address can save 100 contacts a day.
 
 ## Choices and trade-offs
 
@@ -62,6 +68,7 @@ Order status is calculated from `placed_at` instead of being updated by a worker
 
 - An outside MCP client can call `preview_order` and `place_order` back to back. The server enforces the steps, but it cannot see whether a person agreed. Only Genie can check that.
 - Yes and allergy detection use word lists in English, Hindi and Bengali. An unusual yes gets asked again; an unusual way of stating an allergy relies on the model until it is on the list, so the profile is the safe place for allergies.
+- Contact emails are not verified, so an order email can reach someone who did not order. Each one says why it came and that the order is simulated.
 - Everyone's travel time is measured from the city centre, because there is no geocoder.
 - People who share one internet address also share its chat limit (80 messages in 10 minutes).
 - `/api/eval/token` is open, as the contest requires. It is rate limited and creates only isolated test users.

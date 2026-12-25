@@ -9,6 +9,7 @@ axum = "0.8.9"
 chrono = { version = "0.4.46", features = ["serde"] }
 dotenvy = "0.15.7"
 http = "1.6.0"
+lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-native-tls", "hostname"] }
 rand = "0.10.5"
 rmcp = { version = "3.17.0", features = ["server", "macros", "transport-streamable-http-server"] }
 schemars = "1"

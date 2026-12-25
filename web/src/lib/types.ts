@@ -31,6 +31,8 @@ export type Order = {
   total: number; deliver_to: string; eta_minutes: number; placed_at: string; can_cancel: boolean;
   history: { status: OrderStatus; at: string }[];
 };
+/** Where order updates go. Never given to Genie. */
+export type Contact = { email: string; phone: string };
 export type Feedback = { order_id: string; stars: number; comment: string };
 export type Profile = {
   diet: "veg" | "jain" | "eggetarian" | "nonveg"; allergens: string[];

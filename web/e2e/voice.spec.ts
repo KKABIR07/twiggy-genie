@@ -1,5 +1,6 @@
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { fillContact } from "./contact";
 
 // The browser hears this recording through its microphone. Our own voice engine does the rest.
 test.use({
@@ -32,6 +33,7 @@ test("talk on the front page and Genie talks back", { tag: "@llm" }, async ({ pa
   await page.goto("/");
   await page.getByRole("button", { name: "Or just say it" }).click();
   const genie = page.getByTestId("front-genie");
+  await fillContact(genie);
   await genie.getByRole("button", { name: "Start talking" }).click();
   await expect(genie.getByRole("button", { name: "Stop listening" })).toBeVisible();
   // It stops by itself when the speaker pauses.

@@ -1,5 +1,6 @@
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { fillContact } from "./contact";
 
 test.use({
   permissions: ["microphone"],
@@ -12,6 +13,7 @@ test("Hindi is heard, searched and answered in Hindi", { tag: "@llm" }, async ({
   const spoken: string[] = [];
   page.on("request", (r) => void (r.url().endsWith("/api/speak") && spoken.push(r.postDataJSON().text)));
   await page.goto("/start");
+  await fillContact(page);
   await page.getByRole("button", { name: "Start ordering" }).click();
   await page.waitForURL("**/chat");
   await page.getByRole("button", { name: "Talk to Genie" }).click();

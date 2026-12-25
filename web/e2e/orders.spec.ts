@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { fillContact } from "./contact";
 
 test("a guest tracks an order, opens the receipt elsewhere and keeps it as an account", { tag: "@llm" }, async ({ page, browser }) => {
   await page.goto("/start");
+  await fillContact(page);
   await page.getByRole("button", { name: "Start ordering" }).click();
   await page.waitForURL("**/chat");
   await page.getByLabel("Message Genie").fill("a masala dosa please");

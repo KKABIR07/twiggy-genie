@@ -64,6 +64,25 @@ It checks the file, asks you to type `restore`, stops the api, saves the current
 4. Install the Caddy site (below).
 5. If the deploy warned about lingering, run the command it printed.
 
+## Order emails
+
+They are off until these lines are in `.env` on the server. Then run `./scripts/deploy.sh restart`.
+
+```sh
+SMTP_HOST=...        # STARTTLS, port 587 unless SMTP_PORT says otherwise
+SMTP_USER=...
+SMTP_PASS='...'      # in single quotes, so that a $ is kept
+MAIL_FROM='Twiggy Genie <orders@...>'
+SMTP_TLS_NAME=...    # only if SMTP_HOST is an IP address: the name in its certificate
+SMTP_CA_CERT=...     # only if the certificate is self-signed: its PEM text on one line, without the BEGIN and END lines
+```
+
+`docker logs twiggy-genie-api-1` says `order emails are on` when the login worked. Later lines name the order and never the address. What is waiting or failed:
+
+```sh
+docker exec twiggy-genie-db-1 psql -U twiggy -c "SELECT kind, attempts, due_at, sent_at, failed_at FROM order_mail ORDER BY due_at DESC LIMIT 20"
+```
+
 ## Caddy site
 
 Deploys do not touch Caddy. Install `deploy/twiggy.caddy` by hand, and again whenever it changes:

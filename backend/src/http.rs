@@ -1,6 +1,7 @@
 use crate::{
     auth::{self, AuthUser, RateLimiter},
     commerce::{self, AddToCartInput, SearchInput},
+    contact,
     error::{AppError, Body},
     feedback, group, mcp,
 };
@@ -33,6 +34,8 @@ pub fn router(pool: PgPool) -> Router {
         .route("/api/auth/login", post(auth::login))
         .route("/api/auth/logout", post(auth::logout))
         .route("/api/auth/claim", post(auth::claim))
+        .route("/api/auth/guest", post(auth::guest))
+        .route("/api/contact", get(contact::get).put(contact::put))
         .route("/api/receipts/{id}", get(receipt))
         .route("/api/profile", get(auth::get_profile).put(auth::put_profile))
         .route("/api/mcp-token", post(auth::create_mcp_token))

@@ -1,7 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { fillContact } from "./contact";
 
 async function guest(page: Page) {
   await page.goto("/start");
+  await fillContact(page);
   await page.getByRole("button", { name: "Start ordering" }).click();
   await page.waitForURL("**/chat");
   await expect(page.getByRole("heading", { name: "What are you hungry for?" })).toBeVisible();

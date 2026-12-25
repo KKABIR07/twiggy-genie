@@ -2,7 +2,7 @@
 
 Order food by asking. Genie finds a dish that fits your diet, allergies and budget, shows a preview, and orders only after you say yes. The same tools work from any MCP client.
 
-- **Live site:** https://twiggy.masumkabirbiswas.com (choose "Try as guest")
+- **Live site:** https://twiggy.masumkabirbiswas.com (choose "Try as guest" and give an email and phone number for order updates)
 - **MCP endpoint:** https://twiggy.masumkabirbiswas.com/mcp
 - **Design:** [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md)
 
@@ -97,7 +97,8 @@ How to read these numbers:
 - **"My usual"** from past orders.
 - **Voice conversation** in English, Hindi and Bengali, on the front page and in the chat. Everything runs on our own server: a tiny Whisper recognises the language, then a specialist writes it down (Whisper for English, AI4Bharat IndicConformer for Hindi, a Zipformer for Bengali), and Kokoro answers with an Indian woman's voice in the same language. It works in any modern browser and nothing is sent to a third party. Genie speaks each phrase as soon as it is written, then listens for the reply.
 - **Hindi, Hinglish and Bengali**, typed or spoken. Allergies, budgets and "yes" are recognised in code in each of them.
-- **Receipts and order history.** Every order has a number such as TG-100123, live tracking and a printable receipt at a private link that opens on any device. Guests can add an email later and keep their orders.
+- **Receipts and order history.** Every order has a number such as TG-100123, live tracking and a printable receipt at a private link that opens on any device. Guests can add a password later and keep their orders.
+- **Order emails.** One when an order is placed and one when it is delivered. Website guests give an email and phone number first. `/api/eval/token` and the MCP tools do not ask for them.
 - **Order notices and feedback.** Every page tells you when your order is placed and when it arrives, then asks for one to five stars and an optional comment. On a computer you can also turn on browser alerts, which need a Twiggy tab open. Comments are never sent to an AI client.
 - **Picture menu.** Ask to see dishes and Genie shows numbered photo cards with a plain description of each. Tap one, or say "number two".
 - **Group orders:** friends add dishes from a shared link without an account. The host's diet and allergy rules cover the whole cart, and only the host can order.
@@ -140,4 +141,4 @@ Voice needs the engines in `voice/` and `speech/`. To use them locally, build bo
 
 ## Contact
 
-[info@masumkabirbiswas.com](mailto:info@masumkabirbiswas.com). The app itself sends no email: an email address is only a login name, so addresses are not verified and a forgotten password cannot be reset.
+[info@masumkabirbiswas.com](mailto:info@masumkabirbiswas.com). The app sends order emails only. Addresses are not verified, and a forgotten password cannot be reset.

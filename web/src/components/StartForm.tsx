@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { ContactFields, readContact } from "./ContactFields";
 import { ProfileFields, readProfile } from "./ProfileFields";
 
 type Mode = "guest" | "signup" | "login";
@@ -19,7 +20,7 @@ export function StartForm({ onDone, guestAction = ACTION.guest }: { onDone?: () 
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const account = { email: form.get("email"), password: form.get("password") };
-    const body = mode === "login" ? account : mode === "guest" ? readProfile(form) : { ...account, ...readProfile(form) };
+    const body = mode === "login" ? account : mode === "guest" ? { ...readContact(form), ...readProfile(form) } : { ...account, phone: form.get("phone"), ...readProfile(form) };
     setBusy(true);
     setError("");
     try {
@@ -52,6 +53,7 @@ export function StartForm({ onDone, guestAction = ACTION.guest }: { onDone?: () 
           </label>
         </div>
       )}
+      {mode !== "login" && <ContactFields key={mode} email={mode === "guest"} />}
       {mode !== "login" && <ProfileFields />}
       {mode === "signup" && (
         <label className="font-semibold">Delivery address<input name="address_line" maxLength={200} autoComplete="street-address" placeholder="Flat, street, area" className="input mt-1 font-normal" /></label>

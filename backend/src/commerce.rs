@@ -3,6 +3,7 @@
 
 use crate::{
     auth::{hash_secret, random_secret},
+    contact,
     error::AppError,
     profile::{self, Profile},
     rules::{self, DishFacts, MAX_QUANTITY, SECOND_CONFIRMATION_ABOVE},
@@ -1011,6 +1012,7 @@ pub async fn place_order(
     .bind(user)
     .execute(&mut *tx)
     .await?;
+    contact::attach(&mut tx, order_id, user, STAGES[4].1).await?;
     clear_items(&mut tx, user).await?;
     sqlx::query(
         "UPDATE carts SET version = version + 1, restaurant_id = NULL, updated_at = now()
@@ -1154,7 +1156,7 @@ async fn hydrate(conn: &mut PgConnection, row: OrderRow) -> Result<Order, AppErr
 }
 
 /// Loads one order, or the latest when no id is given. Other users' orders look missing.
-async fn load_order(
+pub(crate) async fn load_order(
     conn: &mut PgConnection,
     user: Uuid,
     order_id: Option<Uuid>,

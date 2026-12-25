@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { fillContact } from "./contact";
 
 test("an empty question gets a hint", async ({ page }) => {
   await page.goto("/");
@@ -13,6 +14,7 @@ test("a first visitor asks, orders and stays on the front page", { tag: "@llm" }
   const genie = page.getByTestId("front-genie");
   await expect(genie.getByText("a spicy dosa under 400")).toBeVisible();
   await genie.getByText("Peanut", { exact: true }).click();
+  await fillContact(genie);
   await genie.getByRole("button", { name: "Find my food" }).click();
   await genie.getByRole("button", { name: "Yes, place the order" }).click({ timeout: 40_000 });
   await expect(genie.getByTestId("live-status")).toContainText("Order placed", { timeout: 30_000 });
