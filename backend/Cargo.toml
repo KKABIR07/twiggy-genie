@@ -33,4 +33,5 @@ opt-level = 3
 opt-level = 3
 
 [dev-dependencies]
+tokio = { version = "1.55.0", features = ["test-util"] }
 tower = { version = "0.5.3", features = ["util"] }

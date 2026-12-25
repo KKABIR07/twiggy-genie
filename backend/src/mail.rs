@@ -19,10 +19,13 @@ use std::{sync::Arc, time::Duration};
 use uuid::Uuid;
 
 const POLL: Duration = Duration::from_secs(5);
+/// The mail library limits only connecting. Without this, a server that goes silent would stop all mail.
+const SEND_LIMIT: Duration = Duration::from_secs(60);
 const MAX_ATTEMPTS: i16 = 5;
 /// Anyone can type any address, so no address and no day gets more than this.
 const PER_ADDRESS_PER_DAY: i64 = 20;
-const PER_DAY: i64 = 300;
+/// Below the 200 a day that our mail server accepts from one mailbox.
+const PER_DAY: i64 = 180;
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -86,7 +89,7 @@ where
 }
 
 /// Takes the next email. Its next try is set before sending, so a crash cannot repeat it at once.
-/// Mail over a day old is left alone: when sending was off, nobody wants it any more.
+/// Mail over two hours old is left alone: late news of an order only confuses. All tries fit in that time.
 async fn claim(pool: &PgPool) -> Result<Option<(Uuid, Uuid, String, String, i16)>, AppError> {
     let row = sqlx::query_as(
         r"UPDATE order_mail m
@@ -97,7 +100,7 @@ async fn claim(pool: &PgPool) -> Result<Option<(Uuid, Uuid, String, String, i16)
             SELECT w.order_id, w.kind FROM order_mail w
             JOIN order_contacts wc USING (order_id) JOIN orders wo ON wo.id = w.order_id
             WHERE w.sent_at IS NULL AND w.failed_at IS NULL AND w.next_try_at <= now()
-              AND w.attempts < $1 AND w.due_at > now() - interval '1 day'
+              AND w.attempts < $1 AND w.due_at > now() - interval '2 hours'
               -- Once cancelled, only the email that says so.
               AND (w.kind = 'cancelled') = (wo.cancelled_at IS NOT NULL)
               -- Reserved names that can never receive mail. Our own tests use them.
@@ -123,7 +126,7 @@ fn escape(text: &str) -> String {
 /// Subject, plain text and HTML.
 fn write(mail: &OrderMail, site: &str) -> (String, String, String) {
     let OrderMail { kind, order, rate, .. } = mail;
-    let Order { order_number: number, restaurant_name: place, total, deliver_to, .. } = order;
+    let Order { order_number: number, restaurant_name: place, total, .. } = order;
     // After the #, so that the secret stays in the browser and out of every server log.
     let secret = rate.as_ref().map(|r| format!("#rate={r}")).unwrap_or_default();
     let link = format!("{site}/order/{}{secret}", order.order_id);
@@ -131,7 +134,8 @@ fn write(mail: &OrderMail, site: &str) -> (String, String, String) {
         Kind::Placed => (
             format!("Order {number} is placed"),
             "Your order is placed",
-            format!("{place} has your order. It goes to {deliver_to}."),
+            // Not the delivery address: people type it freely, and this may go to a stranger.
+            format!("{place} has your order."),
             "Track your order",
         ),
         Kind::Delivered => (
@@ -219,7 +223,11 @@ impl Mailer {
             reason: "the message could not be built".into(),
         })?;
         // The server's own words can repeat the address, so only its code is kept.
-        self.smtp.send(message).await.map(|_| ()).map_err(|e| SendError {
+        let sending = tokio::time::timeout(SEND_LIMIT, self.smtp.send(message));
+        let Ok(answer) = sending.await else {
+            return Err(SendError { permanent: false, reason: "timed out".into() });
+        };
+        answer.map(|_| ()).map_err(|e| SendError {
             // A refused login is a mistake in our settings and gets fixed, so those are tried again.
             permanent: e.is_permanent() && e.status().is_none_or(|s| s.to_string() != "535"),
             reason: e.status().map_or_else(
@@ -231,8 +239,8 @@ impl Mailer {
 
     /// Runs until the process ends.
     pub async fn run(self, pool: PgPool) {
-        match self.smtp.test_connection().await {
-            Ok(true) => tracing::info!("order emails are on"),
+        match tokio::time::timeout(SEND_LIMIT, self.smtp.test_connection()).await {
+            Ok(Ok(true)) => tracing::info!("order emails are on"),
             _ => tracing::error!("the mail server did not accept us; order emails will be retried"),
         }
         let mailer = Arc::new(self);
@@ -278,14 +286,42 @@ mod tests {
     }
 
     #[test]
-    fn says_what_was_ordered_and_escapes_what_people_typed() {
+    fn says_what_was_ordered_and_nothing_that_people_typed() {
         let (subject, text, html) = write(&mail(Kind::Placed), "https://x.y");
         assert_eq!(subject, "Order TG-100001 is placed");
         assert!(
             text.contains("2 × Dosa: ₹300") && text.contains("https://x.y/order/0b0e#rate=rate_x")
         );
-        assert!(html.contains("&lt;b&gt;Flat 1") && html.contains("Dosa &amp; Sons"));
+        assert!(
+            !html.contains("Flat 1")
+                && !text.contains("Flat 1")
+                && html.contains("Dosa &amp; Sons")
+        );
         assert!(text.contains("simulated") && html.contains("simulated"));
+    }
+
+    #[tokio::test]
+    async fn a_silent_mail_server_does_not_stop_the_queue() {
+        // Accepts connections and never says a word.
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = server.local_addr().unwrap().port();
+        let mailer = Mailer::new(MailConfig {
+            host: "127.0.0.1".into(),
+            port,
+            tls_name: "localhost".into(),
+            ca_cert: None,
+            user: "u".into(),
+            pass: "p".into(),
+            from: "orders@example.org".into(),
+            site: "https://x.y".into(),
+        })
+        .unwrap();
+        let sending = tokio::spawn(async move { mailer.send(mail(Kind::Placed)).await });
+        let (_open, _) = server.accept().await.unwrap();
+        // Skips the minute instead of waiting for it.
+        tokio::time::pause();
+        let error = sending.await.unwrap().unwrap_err();
+        assert!(!error.permanent && error.reason == "timed out");
     }
 
     #[tokio::test]

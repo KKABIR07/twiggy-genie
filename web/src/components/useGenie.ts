@@ -7,6 +7,7 @@ import { statedLimits, textOf, type Limits } from "@/lib/guard";
 import { mergeLimits, NO_LIMITS, placedOrder, recentMessages, withoutUnfinished } from "@/lib/history";
 import { isGoodbye, languageOf, searchingPhrase, type Language } from "@/lib/language";
 import { announceOrders } from "@/lib/notices";
+import { announceSession } from "@/lib/session";
 import { speaker } from "@/lib/speaker";
 import { takePhrases } from "@/lib/speech";
 import type { Cart, Contact, Order, Profile } from "@/lib/types";
@@ -74,12 +75,14 @@ export function useGenie() {
       const [profile, cart, orders, contact] = await Promise.all([get("profile"), get("cart"), get("orders"), get("contact")]);
       if (profile.status === 401) {
         setSession("none");
+        announceSession(false);
         return undefined;
       }
       if (!profile.ok || !cart.ok || !orders.ok || !contact.ok) return undefined;
       const [p, c, o, reach]: [Profile, Cart, Order[], Contact | null] = await Promise.all([profile.json(), cart.json(), orders.json(), contact.json()]);
       setState({ profile: p, contact: reach, cart: c, orders: o });
       setSession(reach ? "ready" : "contact");
+      announceSession(true);
       announceOrders({ orders: o });
       return o;
     } catch {

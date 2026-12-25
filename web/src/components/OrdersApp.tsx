@@ -42,8 +42,8 @@ export default function OrdersApp() {
   return (
     <div className="mx-auto max-w-4xl px-4 pb-16">
       <header className="flex items-center justify-between py-4">
-        <Link href="/" className="flex items-center gap-3 font-display text-xl"><LampArt className="w-10 text-action" /> Twiggy Genie</Link>
-        <Link href="/chat" className="btn-quiet">Order something</Link>
+        <Link href="/" className="flex items-center gap-3 font-display text-xl"><LampArt className="w-10 text-action" /> <span className="max-sm:sr-only">Twiggy Genie</span></Link>
+        <nav aria-label="Site" className="flex gap-1"><Link href="/connect" className="btn max-sm:px-3">MCP</Link><Link href="/chat" className="btn-quiet max-sm:px-3">Order something</Link></nav>
       </header>
       <main className="grid gap-6">
         <h1 className="mt-6 font-display text-4xl sm:text-5xl">Your orders</h1>
