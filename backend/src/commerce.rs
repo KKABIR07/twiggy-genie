@@ -1288,6 +1288,7 @@ pub async fn cancel_order(pool: &PgPool, user: Uuid, order_id: &str) -> Result<O
             },
         ));
     }
+    contact::cancelled(&mut tx, id).await?;
     tx.commit().await?;
     Ok(order)
 }

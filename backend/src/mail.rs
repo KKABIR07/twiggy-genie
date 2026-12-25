@@ -30,6 +30,7 @@ type BoxError = Box<dyn std::error::Error + Send + Sync>;
 pub enum Kind {
     Placed,
     Delivered,
+    Cancelled,
 }
 
 pub struct OrderMail {
@@ -56,9 +57,13 @@ where
     while let Some((order_id, user, to, kind, attempts)) = claim(pool).await? {
         let order = commerce::load_order(&mut *pool.acquire().await?, user, Some(order_id)).await?;
         let number = order.order_number.clone();
-        let mail_kind = if kind == "placed" { Kind::Placed } else { Kind::Delivered };
+        let mail_kind = match kind.as_str() {
+            "placed" => Kind::Placed,
+            "delivered" => Kind::Delivered,
+            _ => Kind::Cancelled,
+        };
         let rate = match mail_kind {
-            Kind::Placed => None,
+            Kind::Placed | Kind::Cancelled => None,
             Kind::Delivered => Some(feedback::new_link(pool, order_id).await?),
         };
         let done = match send(OrderMail { to, kind: mail_kind, order, rate }).await {
@@ -93,7 +98,8 @@ async fn claim(pool: &PgPool) -> Result<Option<(Uuid, Uuid, String, String, i16)
             JOIN order_contacts wc USING (order_id) JOIN orders wo ON wo.id = w.order_id
             WHERE w.sent_at IS NULL AND w.failed_at IS NULL AND w.next_try_at <= now()
               AND w.attempts < $1 AND w.due_at > now() - interval '1 day'
-              AND wo.cancelled_at IS NULL
+              -- Once cancelled, only the email that says so.
+              AND (w.kind = 'cancelled') = (wo.cancelled_at IS NOT NULL)
               -- Reserved names that can never receive mail. Our own tests use them.
               AND wc.email !~ '[@.](example\.(com|net|org)|example|test|invalid|localhost)$'
               AND (SELECT count(*) FROM order_mail s JOIN order_contacts sc USING (order_id)
@@ -133,6 +139,12 @@ fn write(mail: &OrderMail, site: &str) -> (String, String, String) {
             "Your order is delivered",
             format!("Your food from {place} has arrived. How was it?"),
             "Rate your order",
+        ),
+        Kind::Cancelled => (
+            format!("Order {number} is cancelled"),
+            "Your order is cancelled",
+            format!("{place} will not make this order, and nothing is on its way."),
+            "See the cancelled order",
         ),
     };
     let note = "Twiggy Genie is a demo. The order is simulated: no food is cooked and nothing is charged. You got this email because this address was given for the order.";

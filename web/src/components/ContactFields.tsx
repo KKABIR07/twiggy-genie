@@ -13,7 +13,7 @@ export function ContactFields({ contact, email = true }: { contact?: Contact | n
         {email && <label className="font-semibold">Email<input name="email" type="email" required maxLength={254} autoComplete="email" defaultValue={contact?.email} className="input mt-1 font-normal" /></label>}
         <label className="font-semibold">Phone<input name="phone" type="tel" required maxLength={MAX_PHONE} autoComplete="tel" placeholder="98765 43210" defaultValue={contact?.phone} className="input mt-1 font-normal" /></label>
       </div>
-      <p className="mt-2 text-sm text-ink-soft">We email you when an order is placed and when it is delivered. Your phone number is kept with the order.</p>
+      <p className="mt-2 text-sm text-ink-soft">We email you when an order is placed, cancelled or delivered. Your phone number is kept with the order.</p>
     </div>
   );
 }
