@@ -44,13 +44,15 @@ An id is 256 random bits. Only its hash is stored, with the user, cart version, 
 
 ## Data
 
-`users`, `profiles`, `tokens`, `restaurants`, `dishes`, `carts`, `cart_items`, `confirmations`, `orders`, `order_items`, `group_links`, `group_adds`, `feedback`, `contacts`, `order_contacts`, `order_mail`. Passwords use Argon2. Tokens, confirmation ids and group codes are stored only as SHA-256 hashes, which is enough because they are long and random.
+`users`, `profiles`, `tokens`, `restaurants`, `dishes`, `carts`, `cart_items`, `confirmations`, `orders`, `order_items`, `group_links`, `group_adds`, `feedback`, `contacts`, `order_contacts`, `order_mail`, `rate_links`. Passwords use Argon2. Tokens, confirmation ids and group codes are stored only as SHA-256 hashes, which is enough because they are long and random.
 
 Order status is calculated from `placed_at` instead of being updated by a worker. It survives restarts and cannot get stuck.
 
 ## Order emails
 
 Placing an order copies the buyer's contact to `order_contacts` and adds two rows to `order_mail`, in the same transaction. A task in the backend sends each when it is due, so a slow or broken mail server never delays or fails an order. A failed email is tried five times. Cancelled orders get no further email. A crash in the moment between sending and saving can repeat an email; it then carries the same message id.
+
+The delivered email has a private link for rating that one order without signing in. Its secret comes after the `#`, so it is not in any server log when the page opens, and only its hash is stored.
 
 Emails and phone numbers never appear in MCP results, receipts, logs or anything given to the model. Because anyone can type any address, an address gets at most 20 emails a day, everyone together 300, and one internet address can save 100 contacts a day.
 

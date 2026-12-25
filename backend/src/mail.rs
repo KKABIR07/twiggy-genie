@@ -4,6 +4,7 @@ use crate::{
     commerce::{self, Order},
     config::MailConfig,
     error::AppError,
+    feedback,
 };
 use lettre::{
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
@@ -35,6 +36,8 @@ pub struct OrderMail {
     pub to: String,
     pub kind: Kind,
     pub order: Order,
+    /// Lets the reader rate the order without signing in. Only once it is delivered.
+    pub rate: Option<String>,
 }
 
 pub struct SendError {
@@ -54,7 +57,11 @@ where
         let order = commerce::load_order(&mut *pool.acquire().await?, user, Some(order_id)).await?;
         let number = order.order_number.clone();
         let mail_kind = if kind == "placed" { Kind::Placed } else { Kind::Delivered };
-        let done = match send(OrderMail { to, kind: mail_kind, order }).await {
+        let rate = match mail_kind {
+            Kind::Placed => None,
+            Kind::Delivered => Some(feedback::new_link(pool, order_id).await?),
+        };
+        let done = match send(OrderMail { to, kind: mail_kind, order, rate }).await {
             Ok(()) => {
                 tracing::info!(order = %number, %kind, "order email sent");
                 sent += 1;
@@ -108,9 +115,12 @@ fn escape(text: &str) -> String {
 }
 
 /// Subject, plain text and HTML.
-fn write(kind: Kind, order: &Order, site: &str) -> (String, String, String) {
+fn write(mail: &OrderMail, site: &str) -> (String, String, String) {
+    let OrderMail { kind, order, rate, .. } = mail;
     let Order { order_number: number, restaurant_name: place, total, deliver_to, .. } = order;
-    let link = format!("{site}/order/{}", order.order_id);
+    // After the #, so that the secret stays in the browser and out of every server log.
+    let secret = rate.as_ref().map(|r| format!("#rate={r}")).unwrap_or_default();
+    let link = format!("{site}/order/{}{secret}", order.order_id);
     let (subject, title, lead, button) = match kind {
         Kind::Placed => (
             format!("Order {number} is placed"),
@@ -122,7 +132,7 @@ fn write(kind: Kind, order: &Order, site: &str) -> (String, String, String) {
             format!("Order {number} is delivered"),
             "Your order is delivered",
             format!("Your food from {place} has arrived. How was it?"),
-            "Rate it or see the receipt",
+            "Rate your order",
         ),
     };
     let note = "Twiggy Genie is a demo. The order is simulated: no food is cooked and nothing is charged. You got this email because this address was given for the order.";
@@ -180,7 +190,7 @@ impl Mailer {
     }
 
     fn message(&self, mail: &OrderMail) -> Result<Message, BoxError> {
-        let (subject, text, html) = write(mail.kind, &mail.order, &self.site);
+        let (subject, text, html) = write(mail, &self.site);
         // The same id if it is ever sent twice, so mail programs can drop the copy.
         let id = format!("<{}.{:?}@{}>", mail.order.order_id, mail.kind, self.from.email.domain());
         Ok(Message::builder()
@@ -252,14 +262,16 @@ mod tests {
             can_cancel: true,
             history: vec![],
         };
-        OrderMail { to: "asha@example.com".into(), kind, order }
+        OrderMail { to: "asha@example.com".into(), kind, order, rate: Some("rate_x".into()) }
     }
 
     #[test]
     fn says_what_was_ordered_and_escapes_what_people_typed() {
-        let (subject, text, html) = write(Kind::Placed, &mail(Kind::Placed).order, "https://x.y");
+        let (subject, text, html) = write(&mail(Kind::Placed), "https://x.y");
         assert_eq!(subject, "Order TG-100001 is placed");
-        assert!(text.contains("2 × Dosa: ₹300") && text.contains("https://x.y/order/0b0e"));
+        assert!(
+            text.contains("2 × Dosa: ₹300") && text.contains("https://x.y/order/0b0e#rate=rate_x")
+        );
         assert!(html.contains("&lt;b&gt;Flat 1") && html.contains("Dosa &amp; Sons"));
         assert!(text.contains("simulated") && html.contains("simulated"));
     }

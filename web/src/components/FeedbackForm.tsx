@@ -7,7 +7,7 @@ import type { Feedback } from "@/lib/types";
 const WORDS = ["", "Bad", "Not great", "Fine", "Good", "Excellent"];
 
 /** One to five stars and an optional comment for a delivered order. Can be changed later. */
-export function FeedbackForm({ orderId, given, onSaved }: { orderId: string; given?: Feedback; onSaved?: (feedback: Feedback) => void }) {
+export function FeedbackForm({ orderId, link, given, onSaved }: { orderId: string; /** The secret from a delivered email, for someone who is not signed in. */ link?: string; given?: Feedback; onSaved?: (feedback: Feedback) => void }) {
   const name = useId();
   const [stars, setStars] = useState(given?.stars ?? 0);
   const [comment, setComment] = useState(given?.comment ?? "");
@@ -19,7 +19,7 @@ export function FeedbackForm({ orderId, given, onSaved }: { orderId: string; giv
       if (!stars) return setError("Choose from one to five stars first.");
       setBusy(true);
       setError("");
-      const res = await fetch(`/api/twiggy/orders/${orderId}/feedback`, { method: "POST", body: JSON.stringify({ stars, comment }) }).catch(() => null);
+      const res = await fetch(link ? `/api/rate/${link}` : `/api/twiggy/orders/${orderId}/feedback`, { method: "POST", body: JSON.stringify({ stars, comment }) }).catch(() => null);
       const body = await res?.json().catch(() => null);
       setBusy(false);
       if (!res?.ok) return setError(body?.error?.message ?? "Can't reach Twiggy. Try again.");

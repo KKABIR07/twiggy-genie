@@ -2,7 +2,7 @@
 //! comment is free text and must not reach an AI client.
 
 use crate::{
-    auth::AuthUser,
+    auth::{AuthUser, hash_secret, random_secret},
     commerce::{self, OrderStatus},
     error::{AppError, Body},
     http::AppState,
@@ -12,7 +12,7 @@ use axum::{
     extract::{Path, State},
 };
 use serde::{Deserialize, Serialize};
-use sqlx::FromRow;
+use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 const MAX_COMMENT: usize = 500;
@@ -54,6 +54,61 @@ pub async fn save(
     Path(id): Path<String>,
     Body(input): Body<Input>,
 ) -> Result<Json<Feedback>, AppError> {
+    store(&s.pool, user.id, &id, input).await.map(Json)
+}
+
+/// Makes the secret for the link in a delivered email.
+pub async fn new_link(pool: &PgPool, order: Uuid) -> Result<String, AppError> {
+    let token = random_secret("rate");
+    sqlx::query("INSERT INTO rate_links (token_hash, order_id) VALUES ($1, $2)")
+        .bind(hash_secret(&token))
+        .bind(order)
+        .execute(pool)
+        .await?;
+    Ok(token)
+}
+
+/// The order a link belongs to, and its owner.
+async fn linked(pool: &PgPool, token: &str) -> Result<(Uuid, Uuid), AppError> {
+    sqlx::query_as(
+        "SELECT o.id, o.user_id FROM rate_links l JOIN orders o ON o.id = l.order_id
+         WHERE l.token_hash = $1",
+    )
+    .bind(hash_secret(token))
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| AppError::NotFound("This rating link does not work.".into()))
+}
+
+#[derive(Debug, Serialize)]
+pub struct Linked {
+    order_id: Uuid,
+    given: Option<Feedback>,
+}
+
+/// What the page behind an emailed link needs. Works on any device, without signing in.
+pub async fn view_link(
+    State(s): State<AppState>,
+    Path(token): Path<String>,
+) -> Result<Json<Linked>, AppError> {
+    let (order_id, _) = linked(&s.pool, &token).await?;
+    let given = sqlx::query_as("SELECT order_id, stars, comment FROM feedback WHERE order_id = $1")
+        .bind(order_id)
+        .fetch_optional(&s.pool)
+        .await?;
+    Ok(Json(Linked { order_id, given }))
+}
+
+pub async fn save_link(
+    State(s): State<AppState>,
+    Path(token): Path<String>,
+    Body(input): Body<Input>,
+) -> Result<Json<Feedback>, AppError> {
+    let (order, owner) = linked(&s.pool, &token).await?;
+    store(&s.pool, owner, &order.to_string(), input).await.map(Json)
+}
+
+async fn store(pool: &PgPool, user: Uuid, id: &str, input: Input) -> Result<Feedback, AppError> {
     if !(1..=5).contains(&input.stars) {
         return Err(AppError::Invalid("stars must be from 1 to 5".into()));
     }
@@ -64,7 +119,7 @@ pub async fn save(
             "the comment can have at most {MAX_COMMENT} characters"
         )));
     }
-    let order = commerce::track_order(&s.pool, user.id, Some(&id)).await?;
+    let order = commerce::track_order(pool, user, Some(id)).await?;
     if order.status != OrderStatus::Delivered {
         return Err(AppError::rule("NOT_DELIVERED", "Only a delivered order can be rated."));
     }
@@ -78,7 +133,7 @@ pub async fn save(
     .bind(id)
     .bind(input.stars)
     .bind(comment)
-    .fetch_one(&s.pool)
+    .fetch_one(pool)
     .await?;
-    Ok(Json(saved))
+    Ok(saved)
 }
