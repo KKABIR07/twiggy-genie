@@ -9,15 +9,16 @@ import { isGoodbye, languageOf, searchingPhrase, type Language } from "@/lib/lan
 import { announceOrders } from "@/lib/notices";
 import { speaker } from "@/lib/speaker";
 import { takePhrases } from "@/lib/speech";
-import type { Cart, Order, Profile } from "@/lib/types";
+import type { Cart, Contact, Order, Profile } from "@/lib/types";
 import { useVoice } from "./useVoice";
 
 const HISTORY = "genie:chat";
 const LIMITS = "genie:limits";
 const SAVE_MS = 500;
 const TALK_BACK = "genie:talk";
-export type GenieState = { profile: Profile | null; cart: Cart | null; orders: Order[] };
-export type Session = "checking" | "none" | "ready";
+export type GenieState = { profile: Profile | null; contact: Contact | null; cart: Cart | null; orders: Order[] };
+/** "contact": signed in, but we do not know yet where to send order updates. */
+export type Session = "checking" | "none" | "contact" | "ready";
 export const isLive = (o: Order | null) => !!o && o.status !== "DELIVERED" && o.status !== "CANCELLED";
 
 function saved(): UIMessage[] {
@@ -58,7 +59,7 @@ const replyText = (m: UIMessage | undefined) =>
 /** One conversation with Genie: messages, cart, orders, listening and talking back. Browser only. */
 export function useGenie() {
   const [session, setSession] = useState<Session>("checking");
-  const [state, setState] = useState<GenieState>({ profile: null, cart: null, orders: [] });
+  const [state, setState] = useState<GenieState>({ profile: null, contact: null, cart: null, orders: [] });
   const [initial] = useState(saved);
   const [limits, setLimitsState] = useState(savedLimits);
   /** The newest order when the last message was sent, to notice one placed by a reply that was cut off. Undefined if unknown. */
@@ -70,15 +71,15 @@ export function useGenie() {
   const refresh = useCallback(async (): Promise<Order[] | undefined> => {
     const get = (path: string) => fetch(`/api/twiggy/${path}`);
     try {
-      const [profile, cart, orders] = await Promise.all([get("profile"), get("cart"), get("orders")]);
+      const [profile, cart, orders, contact] = await Promise.all([get("profile"), get("cart"), get("orders"), get("contact")]);
       if (profile.status === 401) {
         setSession("none");
         return undefined;
       }
-      if (!profile.ok || !cart.ok || !orders.ok) return undefined;
-      const [p, c, o]: [Profile, Cart, Order[]] = await Promise.all([profile.json(), cart.json(), orders.json()]);
-      setState({ profile: p, cart: c, orders: o });
-      setSession("ready");
+      if (!profile.ok || !cart.ok || !orders.ok || !contact.ok) return undefined;
+      const [p, c, o, reach]: [Profile, Cart, Order[], Contact | null] = await Promise.all([profile.json(), cart.json(), orders.json(), contact.json()]);
+      setState({ profile: p, contact: reach, cart: c, orders: o });
+      setSession(reach ? "ready" : "contact");
       announceOrders({ orders: o });
       return o;
     } catch {

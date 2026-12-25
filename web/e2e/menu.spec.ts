@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { fillContact } from "./contact";
 
 test("browsing shows a picture menu that can be ordered by number or tap", { tag: "@llm" }, async ({ page }) => {
   await page.goto("/start");
+  await fillContact(page);
   await page.getByRole("button", { name: "Start ordering" }).click();
   await page.waitForURL("**/chat");
   await page.getByRole("button", { name: "Show me spicy dishes" }).click();
@@ -21,6 +23,7 @@ test("browsing shows a picture menu that can be ordered by number or tap", { tag
 
 test("a tap adds the dish and leads to the preview", { tag: "@llm" }, async ({ page }) => {
   await page.goto("/start");
+  await fillContact(page);
   await page.getByRole("button", { name: "Start ordering" }).click();
   await page.waitForURL("**/chat");
   await page.getByLabel("Message Genie").fill("menu dikhao, mujhe naam nahi pata");

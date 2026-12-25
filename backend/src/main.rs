@@ -1,4 +1,4 @@
-use twiggy_backend::{config::Config, db, http};
+use twiggy_backend::{config::Config, db, http, mail::Mailer};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -13,6 +13,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let config = Config::from_env()?;
     let pool = db::connect(&config.database_url).await?;
     db::seed(&pool).await?;
+
+    match config.mail {
+        Some(mail) => {
+            tokio::spawn(Mailer::new(mail)?.run(pool.clone()));
+        }
+        None => tracing::warn!("no mail server is set, so order emails are off"),
+    }
 
     let listener = tokio::net::TcpListener::bind(&config.api_addr).await?;
     tracing::info!(addr = %config.api_addr, "backend listening");

@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { Profile } from "@/lib/types";
+import type { Contact, Profile } from "@/lib/types";
+import { ContactFields, readContact, saveContact } from "./ContactFields";
 import { ProfileFields, readProfile } from "./ProfileFields";
 
 const MCP_URL = "https://twiggy.masumkabirbiswas.com/mcp";
 
-export function ProfileDialog({ profile, onClose, onSaved, onSignOut }: { profile: Profile; onClose: () => void; onSaved: () => void; onSignOut: () => void }) {
+export function ProfileDialog({ profile, contact, onClose, onSaved, onSignOut }: { profile: Profile; contact: Contact | null; onClose: () => void; onSaved: () => void; onSignOut: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [message, setMessage] = useState("");
   const [token, setToken] = useState("");
@@ -27,7 +28,13 @@ export function ProfileDialog({ profile, onClose, onSaved, onSignOut }: { profil
       </div>
       <form className="grid gap-5" onSubmit={async (e) => {
         e.preventDefault();
-        const wanted = readProfile(new FormData(e.currentTarget), profile.allergens);
+        const form = new FormData(e.currentTarget);
+        const wanted = readProfile(form, profile.allergens);
+        const reach = readContact(form);
+        if (reach.email !== contact?.email || reach.phone !== contact?.phone) {
+          const problem = await saveContact(reach);
+          if (problem) return setMessage(problem);
+        }
         const res = await fetch("/api/twiggy/profile", { method: "PUT", body: JSON.stringify(wanted) });
         if (!res.ok) return setMessage((await res.json()).error?.message ?? "That didn't work. Try again.");
         onSaved();
@@ -35,6 +42,7 @@ export function ProfileDialog({ profile, onClose, onSaved, onSignOut }: { profil
       }}>
         <ProfileFields profile={profile} />
         <label className="font-semibold">Delivery address<input name="address_line" maxLength={200} defaultValue={profile.address_line} className="input mt-1 font-normal" /></label>
+        <ContactFields contact={contact} />
         <button className="btn-main">Save profile</button>
       </form>
       <hr className="my-6 border-line" />

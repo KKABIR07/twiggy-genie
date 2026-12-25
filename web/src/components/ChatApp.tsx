@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { Ideas } from "@/lib/weather";
+import { ContactForm } from "./ContactFields";
 import { Composer } from "./Composer";
 import { Conversation } from "./Conversation";
 import { DishPhoto } from "./DishPhoto";
@@ -23,7 +24,7 @@ const DIET = { veg: "Veg", jain: "Jain", eggetarian: "Veg and egg", nonveg: "Eve
 export default function ChatApp() {
   const router = useRouter();
   const genie = useGenie();
-  const { profile, cart, order, session, refresh, messages, busy, send, post } = genie;
+  const { profile, contact, cart, order, session, refresh, messages, busy, send, post } = genie;
   const [editing, setEditing] = useState(false);
   const [changing, setChanging] = useState(false);
   const [problem, setProblem] = useState<{ path: string; text: string } | null>(null);
@@ -91,6 +92,15 @@ export default function ChatApp() {
         <div className="max-h-[50dvh] overflow-y-auto pt-3">{side}</div>
       </details>
 
+      {session === "contact" ? (
+        <main className="min-h-0 overflow-y-auto px-4 pb-4">
+          <div className="mx-auto max-w-xl py-8">
+            <h1 className="font-display text-4xl">Where should we send order updates?</h1>
+            <p className="mt-2 mb-6 text-lg text-ink-soft">We now need an email and phone number before you order.</p>
+            <ContactForm onSaved={async () => { await refresh(); }} />
+          </div>
+        </main>
+      ) : (
       <main data-genie className="flex min-h-0 flex-col px-4 pb-4">
         <Conversation genie={genie} input={input} className="flex-1 py-4" empty={
           <div className="grid min-h-full content-center justify-items-start gap-5">
@@ -117,8 +127,9 @@ export default function ChatApp() {
         } />
         <Composer genie={genie} input={input} />
       </main>
+      )}
       <aside className="m-4 mt-0 hidden overflow-y-auto rounded-2xl bg-surface p-6 lg:block">{side}</aside>
-      {editing && profile && <ProfileDialog profile={profile} onClose={() => setEditing(false)} onSaved={() => void refresh()} onSignOut={() => void signOut()} />}
+      {editing && profile && <ProfileDialog profile={profile} contact={contact} onClose={() => setEditing(false)} onSaved={() => void refresh()} onSignOut={() => void signOut()} />}
     </div>
   );
 }

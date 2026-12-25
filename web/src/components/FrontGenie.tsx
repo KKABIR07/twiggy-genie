@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { Composer } from "./Composer";
+import { ContactForm } from "./ContactFields";
 import { Conversation } from "./Conversation";
 import { focusGenie } from "./focus";
 import type { GenieRequest } from "./genieEvents";
@@ -33,7 +34,7 @@ export default function FrontGenie({ request }: { request: { id: number; what: G
     const now = `${request.id} ${session}`;
     if (focused.current === now) return;
     focused.current = now;
-    if (session === "none") heading.current?.focus({ preventScroll: true });
+    if (session === "none" || session === "contact") heading.current?.focus({ preventScroll: true });
     else focusGenie(input.current);
   }, [request, session]);
 
@@ -56,6 +57,12 @@ export default function FrontGenie({ request }: { request: { id: number; what: G
           <h3 ref={heading} tabIndex={-1} className="font-display text-2xl outline-none">How would you like to order?</h3>
           <p className="mt-1 mb-5 text-ink-soft">Go as a guest, or use an account to keep your orders. {request.what.kind === "ask" ? "Genie starts on your request right after." : "Then just start talking."}</p>
           <StartForm onDone={async () => { await genie.refresh(); }} guestAction={request.what.kind === "ask" ? "Find my food" : "Start talking"} />
+        </div>
+      ) : session === "contact" ? (
+        <div className="overflow-y-auto pr-1">
+          <h3 ref={heading} tabIndex={-1} className="font-display text-2xl outline-none">Where should we send order updates?</h3>
+          <p className="mt-1 mb-5 text-ink-soft">We now need an email and phone number before you order.</p>
+          <ContactForm onSaved={async () => { await genie.refresh(); }} />
         </div>
       ) : (
         <>

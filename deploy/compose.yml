@@ -38,6 +38,15 @@ services:
       APP_ENV: PROD
       PROD_DATABASE_URL: postgres://twiggy:${POSTGRES_PASSWORD}@db:5432/twiggy
       PROD_API_ADDR: 0.0.0.0:3201
+      # Order emails. Off while SMTP_HOST is not set in .env.
+      PROD_SMTP_HOST: ${SMTP_HOST:-}
+      PROD_SMTP_PORT: ${SMTP_PORT:-}
+      PROD_SMTP_TLS_NAME: ${SMTP_TLS_NAME:-}
+      PROD_SMTP_CA_CERT: ${SMTP_CA_CERT:-}
+      PROD_SMTP_USER: ${SMTP_USER:-}
+      PROD_SMTP_PASS: ${SMTP_PASS:-}
+      PROD_MAIL_FROM: ${MAIL_FROM:-}
+      PROD_SITE_URL: ${SITE_URL:-https://twiggy.masumkabirbiswas.com}
     ports: ["127.0.0.1:3201:3201"]
     healthcheck:
       # The image has no curl, but bash can speak enough HTTP.

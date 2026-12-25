@@ -1,6 +1,6 @@
 import { createUIMessageStreamResponse, toUIMessageStream } from "ai";
 import { cookies } from "next/headers";
-import { SESSION_COOKIE, backend } from "@/lib/backend";
+import { SESSION_COOKIE, backend, backendJson } from "@/lib/backend";
 import { MAX_TEXT, readChat, type ChatRequest } from "@/lib/chatRequest";
 import { runGenie } from "@/lib/genie";
 import { textOf } from "@/lib/guard";
@@ -26,6 +26,8 @@ export async function POST(req: Request) {
   if (last?.role !== "user" || !textOf(last)) return fail(400, "Type a message first.");
   if (textOf(last).length > MAX_TEXT) return fail(400, "Please keep messages under 1000 characters.");
   if ((await backend("/api/profile", token)).status === 401) return fail(401, "Please sign in again.");
+  // The page asks for it first. This stops a page from before that, or a script.
+  if ((await backendJson("/api/contact", token)) === null) return fail(403, "Add your email and phone number first. Reload the page to do that.");
   if (!allowMessage(token, addressOf(req.headers))) return fail(429, "That's a lot of messages. Please wait a few minutes.");
 
   const result = await runGenie({ token, ...chat, abortSignal: req.signal });

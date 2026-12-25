@@ -33,7 +33,7 @@ const preview = result("preview_order", { confirmation_id: "c1", expires_at: "20
 
 /** Answers the page's own requests, and hands the test control over Genie's replies. */
 async function mock(page: Page) {
-  const world = { orders: [] as unknown[], feedback: [] as unknown[], reads: [] as string[], cart: cart(0) as unknown, session: true, chats: [] as ChatBody[], posts: [] as { path: string; body: unknown }[], refuse: "" };
+  const world = { orders: [] as unknown[], feedback: [] as unknown[], reads: [] as string[], cart: cart(0) as unknown, contact: { email: "asha@example.com", phone: "+919876543210" } as unknown, session: true, auth: [] as unknown[], chats: [] as ChatBody[], posts: [] as { path: string; body: unknown }[], refuse: "" };
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname.replace("/api/", "");
@@ -44,15 +44,22 @@ async function mock(page: Page) {
     if (path === "track") return route.fulfill({ status: 204 });
     if (path.startsWith("auth/")) {
       world.session = true;
+      world.auth.push(request.postDataJSON());
       return route.fulfill({ json: {} });
     }
     if (request.method() === "POST") {
       world.posts.push({ path, body: request.postDataJSON() });
       return world.refuse ? route.fulfill({ status: 409, json: { error: { code: "REFUSED", message: world.refuse } } }) : route.fulfill({ json: {} });
     }
+    if (request.method() === "PUT" && path === "twiggy/contact") {
+      if (world.refuse) return route.fulfill({ status: 400, json: { error: { code: "INVALID_INPUT", message: world.refuse } } });
+      world.contact = request.postDataJSON();
+      return route.fulfill({ json: world.contact });
+    }
     world.reads.push(path);
     if (!world.session) return route.fulfill({ status: 401, json: {} });
     if (path === "twiggy/profile") return route.fulfill({ json: { diet: "nonveg", allergens: [], unverified_allergens: [], city: "Pune", address_line: "", budget: 500, guest: true } });
+    if (path === "twiggy/contact") return route.fulfill({ json: world.contact });
     if (path === "twiggy/cart") return route.fulfill({ json: world.cart });
     if (path === "twiggy/orders") return route.fulfill({ json: world.orders });
     if (path === "twiggy/feedback") return route.fulfill({ json: world.feedback });
@@ -325,8 +332,47 @@ test("a visitor who must sign in is taken to the choice, then to the message box
   await askOnFront(page, "a dosa");
   const genie = page.getByTestId("front-genie");
   await expect(genie.getByRole("heading", { name: "How would you like to order?" })).toBeFocused();
+  // A guest cannot go on without an email and a phone number.
+  await genie.getByRole("button", { name: "Find my food" }).click();
+  await expect(genie.getByLabel("Email")).toBeFocused();
+  expect(world.auth).toEqual([]);
+  await genie.getByLabel("Email").fill("asha@example.com");
+  await genie.getByLabel("Phone").fill("98765 43210");
   await genie.getByRole("button", { name: "Find my food" }).click();
   await expect(genie.getByLabel("Message Genie")).toBeFocused();
+  expect(world.auth).toMatchObject([{ email: "asha@example.com", phone: "98765 43210", diet: "veg" }]);
+});
+
+for (const place of ["the front page", "the full view"]) {
+  test(`someone from before contacts is asked for one on ${place}`, { tag: "@mock" }, async ({ page }) => {
+    const { world } = await mock(page);
+    world.contact = null;
+    if (place === "the front page") await askOnFront(page, "a dosa");
+    else await page.goto("/chat");
+    await expect(page.getByRole("heading", { name: "Where should we send order updates?" })).toBeVisible();
+    await expect(page.getByLabel("Message Genie")).toHaveCount(0);
+    await page.getByLabel("Email").fill("asha@example.com");
+    await page.getByLabel("Phone").fill("123");
+    world.refuse = "enter a 10-digit mobile number";
+    await page.getByRole("button", { name: "Save and continue" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "10-digit" })).toBeVisible();
+    world.refuse = "";
+    await page.getByLabel("Phone").fill("98765 43210");
+    await page.getByRole("button", { name: "Save and continue" }).click();
+    await expect(page.getByLabel("Message Genie")).toBeVisible();
+    // The question asked before is sent now, not lost.
+    if (place === "the front page") await expect.poll(() => world.chats.length).toBe(1);
+  });
+}
+
+test("the contact can be changed in the profile", { tag: "@mock" }, async ({ page }) => {
+  const { world } = await mock(page);
+  await openChat(page);
+  await page.getByRole("button", { name: "Everything, Pune" }).click();
+  await expect(page.getByLabel("Phone")).toHaveValue("+919876543210");
+  await page.getByLabel("Phone").fill("91234 56789");
+  await page.getByRole("button", { name: "Save profile" }).click();
+  await expect.poll(() => world.contact).toEqual({ email: "asha@example.com", phone: "91234 56789" });
 });
 
 test("new text scrolls only a reader who is at the end", { tag: "@mock" }, async ({ page }) => {

@@ -1,4 +1,5 @@
 use crate::{
+    contact::{self, ContactInput},
     error::{AppError, Body},
     http::AppState,
     profile::{self, Profile, ProfileInput},
@@ -52,7 +53,7 @@ pub struct AuthUser {
 
 impl AuthUser {
     /// Tokens handed to outside AI clients must not change the profile or mint more tokens.
-    fn require_session(self) -> Result<Self, AppError> {
+    pub fn require_session(self) -> Result<Self, AppError> {
         (self.kind == TokenKind::Session).then_some(self).ok_or(AppError::Unauthorized)
     }
 }
@@ -107,29 +108,32 @@ async fn issue_token(
     Ok(token)
 }
 
-/// Fixed one-minute windows, held in memory because the backend is a single process.
+/// Fixed windows, held in memory because the backend is a single process.
 #[derive(Default)]
-pub struct RateLimiter(Mutex<HashMap<String, (Instant, u32)>>);
+pub struct RateLimiter(Mutex<HashMap<String, (Instant, u32, Duration)>>);
 
 impl RateLimiter {
     pub fn check(&self, key: String, per_minute: u32) -> Result<(), AppError> {
+        self.check_for(key, per_minute, Duration::from_secs(60))
+    }
+
+    pub fn check_for(&self, key: String, count: u32, window: Duration) -> Result<(), AppError> {
         let now = Instant::now();
-        let window = Duration::from_secs(60);
         let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if map.len() > 10_000 {
-            map.retain(|_, (start, _)| now.duration_since(*start) < window);
+            map.retain(|_, (start, _, window)| now.duration_since(*start) < *window);
         }
-        let entry = map.entry(key).or_insert((now, 0));
+        let entry = map.entry(key).or_insert((now, 0, window));
         if now.duration_since(entry.0) >= window {
-            *entry = (now, 0);
+            *entry = (now, 0, window);
         }
         entry.1 += 1;
-        if entry.1 > per_minute { Err(AppError::RateLimited) } else { Ok(()) }
+        if entry.1 > count { Err(AppError::RateLimited) } else { Ok(()) }
     }
 }
 
 /// The last X-Forwarded-For entry is the one added by our own proxy.
-fn client_ip(headers: &HeaderMap) -> &str {
+pub fn client_ip(headers: &HeaderMap) -> &str {
     headers
         .get("x-forwarded-for")
         .and_then(|v| v.to_str().ok())
@@ -179,6 +183,9 @@ fn check_credentials(email: &str, password: &str) -> Result<String, AppError> {
 pub struct Signup {
     email: String,
     password: String,
+    /// For order updates. Without it, the website asks before the first order.
+    #[serde(default)]
+    phone: Option<String>,
     #[serde(flatten)]
     profile: ProfileInput,
 }
@@ -207,6 +214,10 @@ pub async fn signup(
         return Err(AppError::EmailTaken);
     }
     profile::save(&mut tx, user_id, &input.profile).await?;
+    if let Some(phone) = input.phone {
+        contact::limit(&state, &headers)?;
+        contact::save(&mut tx, user_id, &ContactInput { email, phone }).await?;
+    }
     let token = issue_token(&mut tx, user_id, TokenKind::Session, SESSION_DAYS).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(TokenResponse { token })))
@@ -338,14 +349,45 @@ pub async fn eval_token(
     Body(input): Body<ProfileInput>,
 ) -> Result<Json<TokenResponse>, AppError> {
     state.limiter.check(format!("eval:{}", client_ip(&headers)), 120)?;
+    let token = new_guest(&state, &input, None).await?;
+    Ok(Json(TokenResponse { token }))
+}
+
+#[derive(Deserialize)]
+pub struct Guest {
+    #[serde(flatten)]
+    contact: ContactInput,
+    #[serde(flatten)]
+    profile: ProfileInput,
+}
+
+/// A visitor ordering on the website without an account. Must say how to reach them.
+pub async fn guest(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Body(input): Body<Guest>,
+) -> Result<(StatusCode, Json<TokenResponse>), AppError> {
+    contact::limit(&state, &headers)?;
+    let token = new_guest(&state, &input.profile, Some(&input.contact)).await?;
+    Ok((StatusCode::CREATED, Json(TokenResponse { token })))
+}
+
+async fn new_guest(
+    state: &AppState,
+    input: &ProfileInput,
+    contact: Option<&ContactInput>,
+) -> Result<String, AppError> {
     let user_id = Uuid::new_v4();
     let mut tx = state.pool.begin().await?;
     sqlx::query("INSERT INTO users (id, is_test) VALUES ($1, true)")
         .bind(user_id)
         .execute(&mut *tx)
         .await?;
-    profile::save(&mut tx, user_id, &input).await?;
+    profile::save(&mut tx, user_id, input).await?;
+    if let Some(contact) = contact {
+        contact::save(&mut tx, user_id, contact).await?;
+    }
     let token = issue_token(&mut tx, user_id, TokenKind::Mcp, EVAL_DAYS).await?;
     tx.commit().await?;
-    Ok(Json(TokenResponse { token }))
+    Ok(token)
 }

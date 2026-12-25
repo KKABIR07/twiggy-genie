@@ -1,11 +1,13 @@
 pub mod auth;
 pub mod commerce;
 pub mod config;
+pub mod contact;
 pub mod db;
 pub mod error;
 pub mod feedback;
 pub mod group;
 pub mod http;
+pub mod mail;
 pub mod mcp;
 pub mod profile;
 pub mod rules;
