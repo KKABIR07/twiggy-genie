@@ -150,6 +150,18 @@ pub async fn attach(
     Ok(())
 }
 
+/// Queues the email that confirms a cancellation. Does nothing for an order without a contact.
+pub async fn cancelled(conn: &mut PgConnection, order: Uuid) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT INTO order_mail (order_id, kind, due_at, next_try_at)
+         SELECT order_id, 'cancelled', now(), now() FROM order_contacts WHERE order_id = $1",
+    )
+    .bind(order)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

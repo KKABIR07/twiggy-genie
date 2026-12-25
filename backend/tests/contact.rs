@@ -174,13 +174,20 @@ async fn the_link_in_a_delivered_email_rates_only_that_order(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_cancelled_order_is_never_called_delivered(pool: PgPool) {
+async fn a_cancelled_order_is_confirmed_once_and_never_called_delivered(pool: PgPool) {
     let app = app(&pool).await;
     let token = join(&app, EMAIL).await;
     let id = order(&app, &pool, &token).await;
     assert_eq!(outbox(&pool).await.len(), 1);
     let path = format!("/api/orders/{id}/cancel");
     assert_eq!(call(&app, "POST", &path, Some(&token), Value::Null).await.0, 200);
+    // A second try is refused and must not send a second email.
+    assert_eq!(call(&app, "POST", &path, Some(&token), Value::Null).await.0, 422);
+    sqlx::query("UPDATE order_mail SET next_try_at = next_try_at - interval '30 seconds'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(outbox(&pool).await, [(EMAIL.into(), Kind::Cancelled, id.clone())]);
     later(&pool, 400.0).await;
     assert_eq!(outbox(&pool).await, []);
 }
@@ -245,4 +252,15 @@ async fn an_outside_assistant_cannot_read_an_accounts_contact(pool: PgPool) {
     assert_eq!(call(&app, "GET", "/api/contact", outside, Value::Null).await.0, 401);
     let contact = json!({"email": EMAIL, "phone": PHONE});
     assert_eq!(call(&app, "PUT", "/api/contact", outside, contact).await.0, 401);
+}
+
+#[sqlx::test]
+async fn cancelling_at_once_sends_only_the_cancellation(pool: PgPool) {
+    let app = app(&pool).await;
+    let token = join(&app, EMAIL).await;
+    let id = order(&app, &pool, &token).await;
+    let path = format!("/api/orders/{id}/cancel");
+    assert_eq!(call(&app, "POST", &path, Some(&token), Value::Null).await.0, 200);
+    later(&pool, 400.0).await;
+    assert_eq!(outbox(&pool).await, [(EMAIL.into(), Kind::Cancelled, id)]);
 }
