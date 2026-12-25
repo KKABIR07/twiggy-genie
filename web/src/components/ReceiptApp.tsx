@@ -39,11 +39,18 @@ export default function ReceiptApp() {
   }, [id, over]);
 
   // Only the person who ordered may rate it, and this page also opens for people with the link.
+  // The delivered email carries a secret after the #, which works on any device.
   const delivered = receipt?.status === "DELIVERED";
-  const [rate, setRate] = useState<{ given?: Feedback; sent?: boolean } | null>(null);
+  const [rate, setRate] = useState<{ given?: Feedback; sent?: boolean; link?: string } | null>(null);
   useEffect(() => {
     if (!delivered) return;
     const load = async () => {
+      const link = new URLSearchParams(location.hash.slice(1)).get("rate");
+      const known = link ? await fetch(`/api/rate/${encodeURIComponent(link)}`) : null;
+      if (link && known?.ok) {
+        const { order_id, given }: { order_id: string; given: Feedback | null } = await known.json();
+        if (order_id === id) return setRate({ given: given ?? undefined, link });
+      }
       const orders = await fetch("/api/twiggy/orders");
       if (!orders.ok || !((await orders.json()) as Order[]).some((o) => o.order_id === id)) return;
       const feedback = await fetch("/api/twiggy/feedback");
@@ -51,6 +58,12 @@ export default function ReceiptApp() {
     };
     void load().catch(() => {});
   }, [id, delivered]);
+
+  const feedback = rate && (
+    <section aria-label="Your feedback" className="no-print mt-6 rounded-2xl bg-surface p-6">
+      {rate.sent ? <p role="status" className="text-lg">Thank you for your feedback.</p> : <FeedbackForm orderId={id} link={rate.link} given={rate.given} onSaved={(given) => setRate({ ...rate, given, sent: true })} />}
+    </section>
+  );
 
   return (
     <div className="mx-auto max-w-2xl px-4 pb-16">
@@ -62,6 +75,8 @@ export default function ReceiptApp() {
         {problem && !receipt && <p role="alert" className="mt-10 text-lg">{problem}</p>}
         {receipt && (
           <>
+            {/* Someone who came to rate should not have to look for it below the receipt. */}
+            {rate?.link && feedback}
             <h1 className="mt-6 font-display text-4xl sm:text-5xl print:hidden">{receipt.status === "DELIVERED" ? "Delivered. Enjoy." : stageLabel(receipt.status)}</h1>
             <article className="receipt mt-6 rounded-2xl bg-surface p-6 sm:p-8" data-testid="receipt">
               <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-5">
@@ -83,14 +98,10 @@ export default function ReceiptApp() {
             </article>
             <div className="no-print mt-5 flex flex-wrap items-center gap-3">
               <button className="btn-main" onClick={() => print()}>Print or save as PDF</button>
-              <button className="btn-quiet" onClick={() => void navigator.clipboard.writeText(location.href).then(() => setNote("Link copied. It opens on any device."), () => setNote("Copy the address from your browser to keep this receipt."))}>Copy receipt link</button>
+              <button className="btn-quiet" onClick={() => void navigator.clipboard.writeText(location.origin + location.pathname).then(() => setNote("Link copied. It opens on any device."), () => setNote("Copy the address from your browser to keep this receipt."))}>Copy receipt link</button>
               {note && <span role="status" className="text-ink-soft">{note}</span>}
             </div>
-            {rate && (
-              <section aria-label="Your feedback" className="no-print mt-6 rounded-2xl bg-surface p-6">
-                {rate.sent ? <p role="status" className="text-lg">Thank you for your feedback.</p> : <FeedbackForm orderId={id} given={rate.given} onSaved={(given) => setRate({ given, sent: true })} />}
-              </section>
-            )}
+            {!rate?.link && feedback}
           </>
         )}
       </main>

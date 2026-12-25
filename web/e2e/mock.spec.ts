@@ -533,3 +533,30 @@ test("alerts are asked for only on a tap, and reach a hidden tab", { tag: "@mock
   world.orders = [arrived(1)];
   await expect.poll(read, { timeout: 15_000 }).toEqual({ alerts: ["Your food is here"], asked: 1 });
 });
+
+test("the link in a delivered email opens the rating on any device", { tag: "@mock" }, async ({ page }) => {
+  const { world } = await mock(page);
+  world.session = false;
+  const { order_id } = order(1);
+  const secret = `rate_${"a".repeat(64)}`;
+  let sent: unknown;
+  await page.route(`**/api/receipt/${order_id}`, (route) => route.fulfill({ json: { ...order(1, "DELIVERED"), city: "Pune" } }));
+  await page.route(`**/api/rate/${secret}`, (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { order_id, given: null } });
+    sent = route.request().postDataJSON();
+    return route.fulfill({ json: {} });
+  });
+  await page.goto(`/order/${order_id}#rate=${secret}`);
+  const box = page.getByRole("region", { name: "Your feedback" });
+  await expect(box).toBeInViewport();
+  await box.getByText("☆").nth(4).click();
+  await box.getByRole("button", { name: "Send feedback" }).click();
+  await expect(box.getByText("Thank you for your feedback.")).toBeVisible();
+  expect(sent).toEqual({ stars: 5, comment: "" });
+
+  // The plain receipt link, which people may share, offers no rating.
+  await page.goto("about:blank");
+  await page.goto(`/order/${order_id}`);
+  await expect(page.getByTestId("receipt")).toBeVisible();
+  await expect(box).toHaveCount(0);
+});

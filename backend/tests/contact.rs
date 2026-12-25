@@ -130,6 +130,50 @@ async fn an_order_is_mailed_when_placed_and_when_delivered_once_each(pool: PgPoo
 }
 
 #[sqlx::test]
+async fn the_link_in_a_delivered_email_rates_only_that_order(pool: PgPool) {
+    let app = app(&pool).await;
+    let token = join(&app, EMAIL).await;
+    let first = order(&app, &pool, &token).await;
+    let links = Mutex::new(Vec::new());
+    let read = |m: OrderMail| {
+        links.lock().unwrap().push(m.rate);
+        ready(Ok(()))
+    };
+    send_due(&pool, read).await.unwrap();
+    later(&pool, 400.0).await;
+    send_due(&pool, read).await.unwrap();
+    let links = links.into_inner().unwrap();
+    assert!(links[0].is_none(), "nothing to rate before it is delivered");
+    let path = format!("/api/rate/{}", links[1].as_ref().unwrap());
+    let good = json!({"stars": 4, "comment": "Sweet"});
+
+    let (_, early) = call(&app, "POST", &path, None, good.clone()).await;
+    assert_eq!(early["error"]["code"], "NOT_DELIVERED");
+    sqlx::query("UPDATE orders SET placed_at = now() - interval '400 seconds'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let second = order(&app, &pool, &token).await;
+    let (_, seen) = call(&app, "GET", &path, None, Value::Null).await;
+    assert_eq!(seen, json!({"order_id": first, "given": null}));
+    assert_eq!(call(&app, "POST", &path, None, json!({"stars": 9})).await.0, 400);
+    assert_eq!(call(&app, "POST", &path, None, good).await.0, 200);
+    let (_, seen) = call(&app, "GET", &path, None, Value::Null).await;
+    assert_eq!(seen["given"]["stars"], 4);
+    // The buyer sees it too, for that order only.
+    let (_, all) = call(&app, "GET", "/api/feedback", Some(&token), Value::Null).await;
+    assert_eq!((all.as_array().unwrap().len(), &all[0]["order_id"]), (1, &json!(first)));
+    assert_ne!(first, second);
+
+    for wrong in ["rate_wrong", &first] {
+        assert_eq!(
+            call(&app, "GET", &format!("/api/rate/{wrong}"), None, Value::Null).await.0,
+            404
+        );
+    }
+}
+
+#[sqlx::test]
 async fn a_cancelled_order_is_never_called_delivered(pool: PgPool) {
     let app = app(&pool).await;
     let token = join(&app, EMAIL).await;

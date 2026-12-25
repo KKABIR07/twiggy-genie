@@ -53,6 +53,7 @@ pub fn router(pool: PgPool) -> Router {
         .route("/api/orders/{id}/cancel", post(cancel))
         .route("/api/orders/{id}/feedback", post(feedback::save))
         .route("/api/feedback", get(feedback::list))
+        .route("/api/rate/{token}", get(feedback::view_link).post(feedback::save_link))
         .with_state(state)
         .merge(mcp)
 }
